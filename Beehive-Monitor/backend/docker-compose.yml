@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  homeassistant:
+    image: homeassistant/home-assistant:2025.10.4
+    container_name: homeassistant
+    environment:
+      - TZ=Europe/Paris
+    ports:
+      - 8123:8123
+    volumes:
+      - ./volumes/homeConfig:/config
+    restart: unless-stopped
+    networks:
+      - ha_network
+
+  mosquitto:
+    image: eclipse-mosquitto
+    container_name: mqtt
+    restart: always
+    volumes:
+      - ./volumes/config:/mosquitto/config
+      - ./volumes/data:/mosquitto/data
+      - ./volumes/log:/mosquitto/log
+    ports:
+      - 1883:1883
+      - 8883:8883   
+      - 9001:9001
+    networks:
+      - ha_network
+
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb
+    restart: unless-stopped
+    ports:
+      - 27017:27017
+    volumes:
+      - ./volumes/mongodb_data:/data/db 
+    networks:
+      - ha_network
+
+  beehive-backend:
+    container_name: beehive-backend
+    build: 
+      context: ./backend
+    restart: unless-stopped
+    ports:
+      - 3000:3000
+    depends_on:
+      - mongodb
+      - mosquitto
+    env_file:
+      - ./backend/.env
+    environment:
+      - PORT=3000
+      - MONGO_URI=mongodb://mongodb:27017/beesafe
+      - MQTT_BROKER_URL=mqtt://beetrack:beetrack2026@mqtt:1883
+      - TZ=Europe/Paris
+    networks:
+      - ha_network
+
+networks:
+  ha_network:

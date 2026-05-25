@@ -1,0 +1,188 @@
+import React from 'react';
+import { View, Text, Image, StyleSheet, Dimensions } from 'react-native';
+
+const { width: SW } = Dimensions.get('window');
+const BASE = 1280;
+const s = (v) => Math.round(v * Math.min(SW / BASE, 1));
+
+// Bee image size scales with screen width — smaller on tablets
+const BEE_SIZE = s(120);
+const MARQUAGE_SIZE = s(30);
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+const getMarquageColor = (birthDateStr) => {
+  if (!birthDateStr || birthDateStr === '--') return '#FFFFFF';
+  // Attempt to extract the year (e.g., from '10-05-2024' or just '2024')
+  const parts = birthDateStr.toString().split('-');
+  const yearStr = parts.length > 2 ? parts[2] : parts[0];
+  const year = parseInt(yearStr);
+  const digit = year % 5;
+
+  switch (digit) {
+    case 1: return '#FFFFFF'; // white  - years ending in 1 or 6
+    case 2: return '#FFFF00'; // yellow - years ending in 2 or 7
+    case 3: return '#FF0000'; // red    - years ending in 3 or 8
+    case 4: return '#4CAF50'; // green  - years ending in 4 or 9
+    case 0: return '#2196F3'; // blue   - years ending in 5 or 0
+    default: return '#FFFFFF';
+  }
+};
+
+// Premium HSL-tailored color palettes for each of the 5 hive states
+const STATE_COLORS = {
+  'Active': { bg: '#E8F5E9', text: '#2E7D32', border: '#C8E6C9' },
+  'Normal': { bg: '#E8F5E9', text: '#2E7D32', border: '#C8E6C9' },
+  'Missing Queen': { bg: '#FFEBEE', text: '#C62828', border: '#FFCDD2' },
+  'Reine manquante': { bg: '#FFEBEE', text: '#C62828', border: '#FFCDD2' },
+  'Queen Hatching': { bg: '#FFFDE7', text: '#F57F17', border: '#FFF9C4' },
+  'Naissance de reine': { bg: '#FFFDE7', text: '#F57F17', border: '#FFF9C4' },
+  'Pre Swarm': { bg: '#FFF3E0', text: '#E65100', border: '#FFE0B2' },
+  'Pre-Swarm': { bg: '#FFF3E0', text: '#E65100', border: '#FFE0B2' },
+  'Pré-essaimage': { bg: '#FFF3E0', text: '#E65100', border: '#FFE0B2' },
+  'Swarm': { bg: '#FFEBEE', text: '#B71C1C', border: '#FFCDD2' },
+  'Essaimage': { bg: '#FFEBEE', text: '#B71C1C', border: '#FFCDD2' },
+};
+
+/**
+ * Redesigned Queen information card with a premium layout and background illustration.
+ *
+ * @param {object} props
+ * @param {string} props.breed          - Bee breed name
+ * @param {string} props.date           - Birth date string (e.g. "10-05-2024")
+ * @param {string} [props.prediction]   - Current prediction status label
+ * @param {object} [props.style]        - Extra container styles
+ */
+export default function QueenCard({ breed, date, prediction = 'Active', style }) {
+  const birthDate = date || '--';
+  const markingColor = getMarquageColor(birthDate);
+
+  // Normalize display string to clean English states
+  let displayPrediction = prediction;
+  if (prediction === 'Normal') displayPrediction = 'Active';
+  else if (prediction === 'Reine manquante') displayPrediction = 'Missing Queen';
+  else if (prediction === 'Naissance de reine') displayPrediction = 'Queen Hatching';
+  else if (prediction === 'Pré-essaimage') displayPrediction = 'Pre Swarm';
+  else if (prediction === 'Essaimage') displayPrediction = 'Swarm';
+
+  const badgeTheme = STATE_COLORS[prediction] || STATE_COLORS['Active'];
+
+  return (
+    <View style={[styles.card, style]}>
+      {/* Title + Status Badge row */}
+      <View style={styles.headerRow}>
+        <Text style={styles.title}>Info sur Reine</Text>
+        <View style={[styles.stateBadge, { backgroundColor: badgeTheme.bg, borderColor: badgeTheme.border }]}>
+          <Text style={[styles.stateBadgeText, { color: badgeTheme.text }]}>
+            {displayPrediction}
+          </Text>
+        </View>
+      </View>
+
+      {/* Info rows */}
+      <View style={styles.row}>
+        <Text style={styles.label}>Année de naissance</Text>
+        <Text style={styles.value}>{birthDate}</Text>
+      </View>
+
+      <View style={styles.row}>
+        <Text style={styles.label}>Race</Text>
+        <Text style={styles.value}>{breed || 'Buckfast'}</Text>
+      </View>
+
+      <View style={styles.row}>
+        <Text style={styles.label}>Marquage</Text>
+      </View>
+
+      {/* Bee image with marquage circle underneath */}
+      <View style={styles.beeContainer}>
+        {/* Colored circle - behind the bee, visible through the hole */}
+        <View style={[styles.marquageCircle, { backgroundColor: markingColor }]} />
+        {/* Bee image on top */}
+        <Image
+          source={require('../assets/bee3d.png')}
+          style={styles.beeImage}
+          resizeMode="contain"
+        />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    flex: 1,
+    backgroundColor: '#fff',
+    borderRadius: s(18),
+    padding: s(14),
+    overflow: 'hidden',
+    // shadows removed for clean bento look
+  },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: s(10),
+  },
+  title: {
+    fontSize: s(16),
+    fontFamily: 'DMSans_700Bold',
+    color: '#1a1a1a',
+  },
+  stateBadge: {
+    paddingHorizontal: s(8),
+    paddingVertical: s(3),
+    borderRadius: s(8),
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stateBadgeText: {
+    fontSize: s(8.5),
+    fontFamily: 'DMSans_700Bold',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: s(6),
+  },
+  label: {
+    fontSize: s(11),
+    fontFamily: 'DMSans_400Regular',
+    color: '#666',
+  },
+  value: {
+    fontSize: s(11),
+    fontFamily: 'DMSans_700Bold',
+    color: '#1a1a1a',
+  },
+  beeContainer: {
+    position: 'absolute',
+    bottom: s(-16),
+    right: '-5%',
+    width: BEE_SIZE,
+    height: BEE_SIZE,
+    transform: [{ rotate: '-45deg' }],
+  },
+  marquageCircle: {
+    position: 'absolute',
+    width: MARQUAGE_SIZE,
+    height: MARQUAGE_SIZE,
+    borderRadius: MARQUAGE_SIZE / 2,
+    // Align with the transparent hole on the bee thorax (scaled)
+    top: BEE_SIZE * 0.22,
+    left: BEE_SIZE * 0.37,
+    zIndex: 0,
+  },
+  beeImage: {
+    position: 'absolute',
+    width: BEE_SIZE,
+    height: BEE_SIZE,
+    zIndex: 1,
+    opacity: 0.9,
+  },
+});

@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  homeassistant:
+    image: homeassistant/home-assistant:2025.10.4
+    container_name: homeassistant
+    environment:
+      - TZ=Europe/Paris
+    # Port 8123 NOT exposed — HA is internal only
+    volumes:
+      - ./volumes/homeConfig:/config
+    restart: unless-stopped
+    networks:
+      - ha_network
+
+  mosquitto:
+    image: eclipse-mosquitto
+    container_name: mqtt
+    restart: always
+    volumes:
+      - ./volumes/config:/mosquitto/config
+      - ./volumes/data:/mosquitto/data
+      - ./volumes/log:/mosquitto/log
+    ports:
+      - 1883:1883
+      - 9001:9001
+    networks:
+      - ha_network
+
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb
+    restart: unless-stopped
+    # MongoDB NOT exposed externally — internal only
+    volumes:
+      - ./volumes/mongodb_data:/data/db
+    networks:
+      - ha_network
+
+  beehive-backend:
+    container_name: beehive-backend
+    build:
+      context: ./backend
+    restart: unless-stopped
+    ports:
+      - 3000:3000
+    depends_on:
+      - mongodb
+      - mosquitto
+    env_file:
+      - ./backend/.env
+    networks:
+      - ha_network
+
+networks:
+  ha_network:

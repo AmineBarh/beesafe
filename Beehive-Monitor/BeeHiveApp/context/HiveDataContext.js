@@ -1,0 +1,55 @@
+import React, { createContext, useContext } from 'react';
+import { useMqtt } from './MqttContext';
+
+const HiveDataContext = createContext();
+
+export const useHiveData = () => {
+  const context = useContext(HiveDataContext);
+  if (!context) {
+    throw new Error('useHiveData must be used within a HiveDataProvider');
+  }
+  return context;
+};
+
+export const HiveDataProvider = ({ children }) => {
+  const { hiveData: mqttData } = useMqtt();
+
+  // Map MQTT data to the format UI expects
+  const transformedData = Object.keys(mqttData).reduce((acc, nodeId) => {
+    const hive = mqttData[nodeId];
+    
+    acc[nodeId] = {
+      temperature: { 
+        current: hive.temperature?.current !== undefined ? `${hive.temperature.current}°C` : '--',
+        history: hive.temperature?.history?.map(p => p.value) || []
+      },
+      humidity: { 
+        current: hive.humidity?.current !== undefined ? `${hive.humidity.current}%` : '--',
+        history: hive.humidity?.history?.map(p => p.value) || []
+      },
+      weight: { 
+        current: hive.weight?.current !== undefined ? `${hive.weight.current.toFixed(2)} KG` : '--',
+        history: hive.weight?.history?.map(p => p.value) || []
+      },
+      prediction: { 
+        current: hive.prediction?.current ?? 'Active'
+      },
+      rssi: { 
+        current: hive.rssi?.current !== undefined ? `${hive.rssi.current} dBm` : '--',
+        history: hive.rssi?.history?.map(p => p.value) || [] 
+      },
+      snr: { 
+        current: hive.snr?.current !== undefined ? `${hive.snr.current} dB` : '--',
+        history: hive.snr?.history?.map(p => p.value) || [] 
+      },
+      lastUpdated: hive.lastUpdated,
+    };
+    return acc;
+  }, {});
+
+  return (
+    <HiveDataContext.Provider value={{ hiveData: transformedData }}>
+      {children}
+    </HiveDataContext.Provider>
+  );
+};

@@ -1,0 +1,84 @@
+/*Global View Transition Styles
+
+/* 
+  These styles implement the directional animations requested.
+  They use the transition types added via addTransitionType().
+*/
+
+/* 1. Forward Navigation (Slide from Right) */
+::view-transition-group(root):has(.transition-nav-forward) {
+  animation-duration: 0.5s;
+}
+
+::view-transition-old(root):has(.transition-nav-forward) {
+  animation: slide-out-to-left 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+::view-transition-new(root):has(.transition-nav-forward) {
+  animation: slide-in-from-right 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* 2. Back Navigation (Slide from Left) */
+::view-transition-old(root):has(.transition-nav-back) {
+  animation: slide-out-to-right 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+::view-transition-new(root):has(.transition-nav-back) {
+  animation: slide-in-from-left 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* 3. Shared Elements (Morphing) */
+::view-transition-old(hive-card-*),
+::view-transition-new(hive-card-*) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* Keyframes */
+@keyframes slide-in-from-right {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes slide-out-to-left {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+
+  to {
+    transform: translateX(-30%);
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in-from-left {
+  from {
+    transform: translateX(-100%);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes slide-out-to-right {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+
+  to {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}

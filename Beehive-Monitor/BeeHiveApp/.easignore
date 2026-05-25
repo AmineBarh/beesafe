@@ -1,0 +1,12 @@
+node_modules
+android/.gradle
+android/app/build
+ios/build
+.expo
+dist
+web-build
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
