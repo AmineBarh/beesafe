@@ -1,0 +1,3 @@
+2026-04-09 00:12:00.943 WARNING (Recorder) [homeassistant.components.recorder.util] The system could not validate that the sqlite3 database at //config/home-assistant_v2.db was shutdown cleanly
+2026-04-09 00:12:01.179 WARNING (Recorder) [homeassistant.components.recorder.util] Ended unfinished session (id=9 from 2026-04-07 19:39:37.013777)
+2026-04-09 00:20:49.446 WARNING (MainThread) [homeassistant.components.mqtt.client] Error returned from MQTT server: The connection was lost.
