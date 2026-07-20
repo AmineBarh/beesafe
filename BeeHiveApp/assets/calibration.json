@@ -1,0 +1,29 @@
+{
+  "_note": "PLACEHOLDER — replace with values from calibration_v3.json produced by calibrate_thresholds.py",
+  "schema_version": "0.1.0",
+  "floor_conf": 0.05,
+  "thresholds": {
+    "CappedHoneyCell": 0.31,
+    "CappedWorkerBroodCell": 0.30,
+    "PollenCell": 0.22,
+    "UncappedNectarCell": 0.28,
+    "UncappedWorkerLarvaCell": 0.25,
+    "BeeHiveFrame": 0.50
+  },
+  "factors": {
+    "CappedHoneyCell": 1.14,
+    "CappedWorkerBroodCell": 1.10,
+    "PollenCell": 1.20,
+    "UncappedNectarCell": 1.08,
+    "UncappedWorkerLarvaCell": 1.15,
+    "BeeHiveFrame": 1.00
+  },
+  "reliable": {
+    "CappedHoneyCell": true,
+    "CappedWorkerBroodCell": true,
+    "PollenCell": false,
+    "UncappedNectarCell": true,
+    "UncappedWorkerLarvaCell": true,
+    "BeeHiveFrame": true
+  }
+}
