@@ -22,17 +22,16 @@
 10. [Publication duale MQTT + HTTP](#10-publication-duale-mqtt--http)
 11. [Reconnexion automatique WiFi et MQTT](#11-reconnexion-automatique-wifi-et-mqtt)
 12. [Synchronisation NTP et horodatage absolu](#12-synchronisation-ntp-et-horodatage-absolu)
-13. [Intégration Home Assistant](#13-intégration-home-assistant)
-14. [Diagnostics et statistiques en série](#14-diagnostics-et-statistiques-en-série)
-15. [Problèmes rencontrés et solutions](#15-problèmes-rencontrés-et-solutions)
-16. [Perspectives d'évolution](#16-perspectives-dévolution)
-17. [Conclusion](#17-conclusion)
+13. [Diagnostics et statistiques en série](#13-diagnostics-et-statistiques-en-série)
+14. [Problèmes rencontrés et solutions](#14-problèmes-rencontrés-et-solutions)
+15. [Perspectives d'évolution](#15-perspectives-dévolution)
+16. [Conclusion](#16-conclusion)
 
 ---
 
 ## 1. Introduction
 
-Ce rapport présente la conception et l'implémentation du firmware de la **passerelle BeeSafe**, un composant ESP32 qui joue le rôle de pont entre le réseau radio LoRa des nœuds capteurs et l'infrastructure cloud du système (broker MQTT, backend Node.js, Home Assistant).
+Ce rapport présente la conception et l'implémentation du firmware de la **passerelle BeeSafe**, un composant ESP32 qui joue le rôle de pont entre le réseau radio LoRa des nœuds capteurs et l'infrastructure cloud du système (broker MQTT et backend Node.js).
 
 Contrairement aux nœuds capteurs qui sont optimisés pour la sobriété énergétique (veille profonde entre deux transmissions), la passerelle est un équipement **toujours actif** — branchée au secteur — dont la priorité est la **fiabilité de réception** et la transmission quasi-instantanée des données vers le backend.
 
@@ -69,12 +68,7 @@ La passerelle occupe une position centrale dans la chaîne de transmission :
 ┌─────▼──────┐ ┌─────▼───────────┐
 │ Mosquitto  │ │ Backend Node.js │
 │ (Broker)   │ │ (POST /ingest)  │
-└─────┬──────┘ └─────────────────┘
-      │
-┌─────▼─────────────┐
-│ Home Assistant    │
-│ (domotique)       │
-└───────────────────┘
+└────────────┘ └─────────────────┘
 ```
 
 La passerelle remplit cinq responsabilités distinctes :
@@ -83,7 +77,7 @@ La passerelle remplit cinq responsabilités distinctes :
 2. **Validation** : vérification de taille de paquet et de checksum XOR avant tout traitement
 3. **Traduction de format** : conversion du payload binaire compact (économie radio) en JSON lisible (standard cloud)
 4. **Horodatage** : application d'un timestamp NTP absolu pour corriger les timestamps relatifs des capteurs
-5. **Diffusion duale** : publication simultanée sur MQTT (pour Home Assistant) et HTTP (pour le backend BeeSafe)
+5. **Diffusion duale** : publication simultanée sur MQTT et HTTP vers le backend BeeSafe
 
 ---
 
@@ -390,8 +384,6 @@ ruche/node/{nodeId}/snr          ← rapport signal/bruit
 ruche/gateway/status             ← "online" (retained)
 ```
 
-Les topics scalaires sont publiés en plus du batch complet pour **compatibilité native avec Home Assistant**, qui fonctionne mieux avec des topics simples qu'avec du JSON à parser en template.
-
 **Mapping des prédictions IA :**
 
 | Code | Libellé MQTT |
@@ -440,7 +432,7 @@ Batch valide reçu
        ↓
 ┌──────────────────┐
 │ MQTT connecté ?  │
-│ → OUI : publish  │  ← Topics batch + scalaires + Home Assistant
+│ → OUI : publish  │  ← Topics batch + scalaires
 │ → NON : skip     │  ← Log d'avertissement
 └──────────────────┘
        ↓ (toujours)
@@ -529,50 +521,7 @@ Ce calcul permet de reconstituer des timestamps absolus **cohérents** pour tout
 
 ---
 
-## 13. Intégration Home Assistant
-
-### 13.1 Configuration YAML
-
-Le fichier `gateway/HomeAssistant.yaml` définit des entités de type `sensor` qui s'abonnent aux topics MQTT scalaires publiés par la passerelle :
-
-```yaml
-mqtt:
-  sensor:
-    - name: "BeeSafe Node 1 - Température"
-      state_topic: "ruche/node/1/temperature"
-      unit_of_measurement: "°C"
-      device_class: temperature
-
-    - name: "BeeSafe Node 1 - Humidité"
-      state_topic: "ruche/node/1/humidity"
-      unit_of_measurement: "%"
-      device_class: humidity
-
-    - name: "BeeSafe Node 1 - Poids"
-      state_topic: "ruche/node/1/weight"
-      unit_of_measurement: "g"
-
-    - name: "BeeSafe Node 1 - Prédiction IA"
-      state_topic: "ruche/node/1/prediction"
-
-    - name: "BeeSafe Node 1 - RSSI LoRa"
-      state_topic: "ruche/node/1/rssi"
-      unit_of_measurement: "dBm"
-      device_class: signal_strength
-```
-
-### 13.2 Intérêt de l'intégration Home Assistant
-
-Home Assistant offre des fonctionnalités complémentaires à l'application mobile BeeSafe :
-
-- **Automatisations** : déclencher une alerte vocale quand la température dépasse 38°C
-- **Historique long terme** : enregistrement indépendant dans sa propre base de données (SQLite ou InfluxDB)
-- **Tableaux de bord** : visualisation sur des écrans d'affichage fixés dans le local apicole
-- **Intégrations tierces** : connexion avec des systèmes de chauffage, éclairage, sécurité de la salle d'extraction
-
----
-
-## 14. Diagnostics et statistiques en série
+## 13. Diagnostics et statistiques en série
 
 La passerelle fournit un diagnostic très détaillé via le port série (115 200 bauds) :
 
@@ -620,9 +569,9 @@ Ces statistiques permettent de calculer en temps réel le **taux de réception**
 
 ---
 
-## 15. Problèmes rencontrés et solutions
+## 14. Problèmes rencontrés et solutions
 
-### 15.1 Blocage TCP lors des appels HTTP
+### 14.1 Blocage TCP lors des appels HTTP
 
 **Problème** : La bibliothèque `HTTPClient` de l'ESP32 utilise par défaut un timeout TCP de 15 secondes. Lorsque le backend était inaccessible (en cours de redémarrage Docker), chaque appel `sendHttpBatch()` bloquait la boucle principale pendant 15 secondes, pendant lesquelles aucun paquet LoRa ne pouvait être reçu.
 
@@ -632,19 +581,19 @@ Ces statistiques permettent de calculer en temps réel le **taux de réception**
 
 Avec ces paramètres, un backend inaccessible ne provoque plus qu'un blocage maximum de 5 secondes.
 
-### 15.2 Buffer MQTT trop petit
+### 14.2 Buffer MQTT trop petit
 
 **Problème** : PubSubClient utilise par défaut un buffer de 256 bytes. Le JSON d'un batch complet (6 mesures avec timestamps, RSSI, SNR) dépasse facilement 500 bytes. Les publications échouaient silencieusement sans message d'erreur.
 
 **Solution** : `mqttClient.setBufferSize(2048)` dimensionne le buffer interne à 2 Ko, suffisant pour les payloads JSON les plus volumineux.
 
-### 15.3 Padding des structures C++
+### 14.3 Padding des structures C++
 
 **Problème** : Sans `__attribute__((packed))`, GCC insère du padding pour aligner les champs sur des frontières de 4 bytes. `sizeof(Measurement)` valait 16 bytes (avec padding) au lieu de 14 bytes. Le nœud capteur transmettait 84 bytes (6 × 14) mais la passerelle attendait 96 bytes (6 × 16), provoquant une validation de taille échouée systématique.
 
 **Solution** : Ajout de `__attribute__((packed))` sur les deux structures dans les **deux firmwares** (nœud et passerelle). La taille effective est passée à 88 bytes (`sizeof(BatchPayload)`), cohérente entre les deux extrémités de la liaison.
 
-### 15.4 NTP non synchronisé au démarrage rapide
+### 14.4 NTP non synchronisé au démarrage rapide
 
 **Problème** : Si un paquet LoRa arrive dans les premières secondes après le démarrage, avant que NTP soit synchronisé, `time(nullptr)` retourne une valeur proche de 0 (epoch Unix), produisant des timestamps aberrants (année 1970).
 
@@ -652,35 +601,35 @@ Avec ces paramètres, un backend inaccessible ne provoque plus qu'un blocage max
 
 ---
 
-## 16. Perspectives d'évolution
+## 15. Perspectives d'évolution
 
-### 16.1 Support multi-gateway
+### 15.1 Support multi-gateway
 
 Le système actuel suppose une seule passerelle. Pour couvrir de grands ruchers (rayon > 2 km), plusieurs passerelles pourraient être déployées. Le backend devrait alors dédupliquer les batches en se basant sur `(node_id, timestamp_nœud)` pour éviter les doublons si deux passerelles reçoivent le même paquet.
 
-### 16.2 OTA (Over-the-Air Updates)
+### 15.2 OTA (Over-the-Air Updates)
 
 Aujourd'hui, la mise à jour du firmware nécessite un branchement USB. L'intégration d'ArduinoOTA ou de l'OTA via MQTT permettrait de mettre à jour la passerelle à distance — critique si elle est installée dans un endroit peu accessible.
 
-### 16.3 Mise en file d'attente locale
+### 15.3 Mise en file d'attente locale
 
 Si la connexion WiFi est perdue, les batches LoRa reçus pendant l'interruption sont perdus. L'ajout d'une file d'attente en SPIFFS (mémoire flash interne de l'ESP32) permettrait de stocker les batches non-transmis et de les rejouer à la reconnexion.
 
-### 16.4 Chiffrement du lien radio
+### 15.4 Chiffrement du lien radio
 
 La transmission LoRa est actuellement en clair. N'importe quel dispositif écoutant sur 433 MHz avec les mêmes paramètres peut intercepter les paquets. L'ajout d'un chiffrement **AES-128** protégerait les données agricoles de l'écoute passive.
 
-### 16.5 Migration vers LoRaWAN
+### 15.5 Migration vers LoRaWAN
 
 À terme, migrer vers **LoRaWAN** (The Things Network ou serveur ChirpStack privé) offrirait : gestion de la mobilité, chiffrement AES-128 intégré, acquittement des paquets (QoS), et élimination de la passerelle WiFi custom remplacée par une gateway LoRaWAN standard.
 
 ---
 
-## 17. Conclusion
+## 16. Conclusion
 
 La passerelle BeeSafe remplit efficacement son rôle de pont entre le réseau radio contraignant (LoRa 433 MHz, paquets binaires compacts) et l'infrastructure cloud standard (MQTT, HTTP, JSON). Les problèmes rencontrés — blocages TCP, padding C++, NTP tardif, buffer MQTT insuffisant — illustrent les difficultés typiques de l'embarqué réseau : des détails d'implémentation qui n'existent pas dans le développement logiciel classique mais qui sont critiques en environnement de production.
 
-La **publication duale MQTT + HTTP** est la décision architecturale la plus significative : elle garantit que les données atteignent le backend BeeSafe (via HTTP direct) et Home Assistant (via MQTT) de manière indépendante, sans point de défaillance unique entre les deux systèmes.
+La **publication duale MQTT + HTTP** est la décision architecturale la plus significative : elle garantit que les données atteignent le backend BeeSafe via deux canaux indépendants, sans point de défaillance unique.
 
 Le firmware est aujourd'hui stable en production continue (sessions de plusieurs jours sans redémarrage), avec un taux de réception de paquets valides supérieur à 98% en conditions normales.
 
