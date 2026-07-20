@@ -1,0 +1,123 @@
+sensor:
+  # ===== RUCHE 1 =====
+  - name: "Ruche 1 Temperature"
+    state_topic: "ruche/node/1/temperature"
+    unit_of_measurement: "°C"
+    device_class: "temperature"
+    unique_id: "ruche1_temperature"
+    qos: 1
+
+  - name: "Ruche 1 Humidity"
+    state_topic: "ruche/node/1/humidity"
+    unit_of_measurement: "%"
+    device_class: "humidity"
+    unique_id: "ruche1_humidity"
+    qos: 1
+
+  - name: "Ruche 1 Prediction IA"
+    state_topic: "ruche/node/1/prediction"
+    icon: "mdi:bee"
+    unique_id: "ruche1_prediction"
+    qos: 1
+
+  - name: "Ruche 1 Weight"
+    state_topic: "ruche/node/1/weight"
+    unit_of_measurement: "g"
+    device_class: "weight"
+    unique_id: "ruche1_weight"
+    qos: 1
+
+  - name: "Ruche 1 RSSI"
+    state_topic: "ruche/node/1/rssi"
+    unit_of_measurement: "dBm"
+    device_class: "signal_strength"
+    unique_id: "ruche1_rssi"
+    qos: 1
+
+  - name: "Ruche 1 SNR"
+    state_topic: "ruche/node/1/snr"
+    unit_of_measurement: "dB"
+    unique_id: "ruche1_snr"
+    qos: 1
+
+  # ===== RUCHE 2 =====
+  - name: "Ruche 2 Temperature"
+    state_topic: "ruche/node/2/temperature"
+    unit_of_measurement: "°C"
+    device_class: "temperature"
+    unique_id: "ruche2_temperature"
+    qos: 1
+
+  - name: "Ruche 2 Humidity"
+    state_topic: "ruche/node/2/humidity"
+    unit_of_measurement: "%"
+    device_class: "humidity"
+    unique_id: "ruche2_humidity"
+    qos: 1
+
+  - name: "Ruche 2 RSSI"
+    state_topic: "ruche/node/2/rssi"
+    unit_of_measurement: "dBm"
+    device_class: "signal_strength"
+    unique_id: "ruche2_rssi"
+    qos: 1
+
+  - name: "Ruche 2 SNR"
+    state_topic: "ruche/node/2/snr"
+    unit_of_measurement: "dB"
+    unique_id: "ruche2_snr"
+    qos: 1
+
+  - name: "Ruche 2 Prediction IA"
+    state_topic: "ruche/node/2/prediction"
+    icon: "mdi:bee"
+    unique_id: "ruche2_prediction"
+    qos: 1
+
+  - name: "Ruche 2 Weight"
+    state_topic: "ruche/node/2/weight"
+    unit_of_measurement: "g"
+    device_class: "weight"
+    unique_id: "ruche2_weight"
+    qos: 1
+
+  # ===== RUCHE 3 =====
+  - name: "Ruche 3 Temperature"
+    state_topic: "ruche/node/3/temperature"
+    unit_of_measurement: "°C"
+    device_class: "temperature"
+    unique_id: "ruche3_temperature"
+    qos: 1
+
+  - name: "Ruche 3 Humidity"
+    state_topic: "ruche/node/3/humidity"
+    unit_of_measurement: "%"
+    device_class: "humidity"
+    unique_id: "ruche3_humidity"
+    qos: 1
+
+  - name: "Ruche 3 RSSI"
+    state_topic: "ruche/node/3/rssi"
+    unit_of_measurement: "dBm"
+    device_class: "signal_strength"
+    unique_id: "ruche3_rssi"
+    qos: 1
+
+  - name: "Ruche 3 SNR"
+    state_topic: "ruche/node/3/snr"
+    unit_of_measurement: "dB"
+    unique_id: "ruche3_snr"
+    qos: 1
+
+  - name: "Ruche 3 Prediction IA"
+    state_topic: "ruche/node/3/prediction"
+    icon: "mdi:bee"
+    unique_id: "ruche3_prediction"
+    qos: 1
+  
+  - name: "Ruche 3 Weight"
+    state_topic: "ruche/node/3/weight"
+    unit_of_measurement: "g"
+    device_class: "weight"
+    unique_id: "ruche3_weight"
+    qos: 1

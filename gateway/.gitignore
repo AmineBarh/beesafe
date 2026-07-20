@@ -1,0 +1,16 @@
+.pio/
+.pioenvs/
+.piolibdeps/
+.clang_complete
+.gcc-flags.json
+
+# Local databases and logs
+volumes/homeConfig/*.db
+volumes/homeConfig/*.db-shm
+volumes/homeConfig/*.db-wal
+volumes/homeConfig/*.corrupt.*
+volumes/homeConfig/*.log
+volumes/homeConfig/*.log.*
+volumes/homeConfig/tts/
+volumes/data/*.db
+volumes/log/*.log
