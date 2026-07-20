@@ -116,7 +116,7 @@ Le système BeeSafe se compose de **5 couches distinctes** qui communiquent en c
 |---|---|---|
 | Microcontrôleur | **ESP32 DevKit v1** | Cerveau du nœud : gestion capteurs, IA, LoRa, veille profonde |
 | Capteur temp/humidité | **DHT22** (AM2302) | Mesure T° (−40 à +80°C, ±0,5°C) et humidité (0–100%, ±2%) |
-| Cellule de charge | **HX711 + Load Cell 50 kg** | Pesée de la ruche (résolution ~1 g, 24 bits ADC) |
+| Cellule de charge | **HX711 + Load Cell 120 kg** | Pesée de la ruche (résolution ~1 g, 24 bits ADC) |
 | Microphone | **MAX4466** (ou INMP441) | Capture audio de la colonie pour analyse IA |
 | Module radio | **SX1276 LoRa 433 MHz** | Transmission longue portée vers la passerelle |
 | Alimentation | **LiPo 3,7V + TP4056** | Autonomie ~7 jours (veille profonde 50 µA) |
