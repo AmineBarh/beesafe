@@ -114,15 +114,93 @@ Le système BeeSafe se compose de **5 couches distinctes** qui communiquent en c
 
 | Composant | Référence | Rôle |
 |---|---|---|
-| Microcontrôleur | **ESP32 DevKit v1** | Cerveau du nœud : gestion capteurs, IA, LoRa, veille profonde |
+| Microcontrôleur | **ESP32 DevKit v1** | Cerveau du nœud : gestion capteurs, IA, LoRa |
 | Capteur temp/humidité | **DHT22** (AM2302) | Mesure T° (−40 à +80°C, ±0,5°C) et humidité (0–100%, ±2%) |
 | Cellule de charge | **HX711 + Load Cell 120 kg** | Pesée de la ruche (résolution ~1 g, 24 bits ADC) |
 | Microphone | **MAX4466** (ou INMP441) | Capture audio de la colonie pour analyse IA |
 | Module radio | **SX1276 LoRa 433 MHz** | Transmission longue portée vers la passerelle |
-| Alimentation | **LiPo 3,7V + TP4056** | Autonomie ~7 jours (veille profonde 50 µA) |
-| Panneau solaire | **5V 1W** (optionnel) | Recharge autonome en rucher isolé |
+| Alimentation | **5V continu (filaire)** | Alimentation permanente via câble depuis une source externe au rucher |
+| Câblage capteurs | **Câble Ethernet RJ45** | Liaison entre la carte ESP32 (extérieure) et les capteurs dans le boitier 3D intérieur |
+| Boitier capteur | **Pièce imprimée 3D** | Boitier sur-mesure vissé dans le réducteur d'entrée, inséré à l'intérieur de la ruche |
 
-**Brochage ESP32 — Nœud capteur :**
+---
+
+### 3.2 Boitier capteur imprimé en 3D
+
+Un composant mécanique spécifique a été conçu et imprimé en 3D pour intégrer les capteurs (DHT22 + microphone) **à l'intérieur de la ruche** de manière non intrusive, sans aucune modification permanente de la structure.
+
+```
+Vue de côté — installation dans le réducteur d'entrée
+
+  Extérieur          Réducteur d'entrée (planche)        Intérieur ruche
+      │                          │                               │
+      │   ┌──────────────────────┴───────────────────────────┐   │
+      │   │              Planche d'entrée (ruche)            │   │
+      │   │   ┌───────────────────────────────────────────┐  │   │
+      │   │   │            BOITIER 3D                     │  │   │
+      │   │   │  (vissé dans le réducteur d'abeilles)     │  │   │
+      │   │   │                                           │  │   │
+      │   │   │   ┌──────────┐      ┌──────────┐         │  │   │
+      │   │   │   │  DHT22   │      │ MAX4466  │         │  │   │
+      │   │   │   │ T° + HR  │      │  Micro   │         │  │   │
+      │   │   │   └──────────┘      └──────────┘         │  │   │
+      │   │   │                                           │  │   │
+      │   │   │  [ouvertures calibrées air + acoustique]  │  │   │
+      │   │   └───────────────────────┬───────────────────┘  │   │
+      │   └───────────────────────────┼──────────────────────┘   │
+      │                               │                           │
+      │              Câble Ethernet (sort de la ruche)            │
+      │                               │                           │
+      │              ┌────────────────▼────────────┐             │
+      │              │  Carte ESP32 + LoRa          │             │
+      │              │  (fixée à l'extérieur)        │             │
+      │              │  Alimentation 5V filaire      │             │
+      │              └──────────────────────────────┘             │
+```
+
+**Conception du boitier 3D :**
+
+- **Matériau** : PLA (résistance thermique jusqu'à ~60°C, suffisant pour l'intérieur d'une ruche)
+- **Fixation** : vissé directement dans le **réducteur d'entrée** (planche standard présente sur toutes les ruches Langstroth) — aucune modification destructive de la ruche
+- **Contenu** : loge le DHT22 et le microphone MAX4466, avec des ouvertures calibrées permettant la circulation d'air pour la mesure de température et l'entrée acoustique
+- **Câblage sortant** : un câble Ethernet standard (4 paires tressées, 8 fils) sort du boitier et relie les capteurs à la carte ESP32 positionnée à l'extérieur de la ruche
+
+**Avantages de cette conception :**
+- Le boitier protège les composants électroniques des abeilles (propolis, cire) tout en restant perméable à l'air et au son
+- La carte ESP32 et le module LoRa restent à l'extérieur : pas de contrainte thermique, meilleure qualité signal radio, accès facile pour maintenance
+- Le réducteur d'entrée est un élément standard et amovible : le capteur peut être retiré sans déranger la colonie
+
+---
+
+### 3.3 Alimentation et câblage
+
+**Alimentation 5V filaire (continu) :**
+
+Le nœud capteur est alimenté par une **alimentation 5V continue filaire**, depuis une source externe permanente installée au rucher. Ce choix a été fait pour plusieurs raisons :
+
+- **Continuité de service** : alimentation permanente garantie, aucun risque de panne par décharge de batterie
+- **Simplicité de déploiement** : pas de gestion de charge, pas de surveillance de niveau de batterie à implanter dans le firmware
+- **Coût réduit** : économie sur les composants de gestion d'énergie (TP4056, protection de cellule, LiPo)
+
+L'alimentation est distribuée via le même câble Ethernet que le bus de données capteurs (2 fils dédiés VCC/GND sur les 8 disponibles).
+
+**Utilisation du câble Ethernet comme bus de capteurs :**
+
+Un câble Ethernet standard (Cat5e ou Cat6, paires tressées) relie le boitier 3D intérieur à la carte ESP32 extérieure, regroupant en un seul faisceau le **bus de données** des capteurs et **l'alimentation** électrique :
+
+```
+Paire 1 (Orange/Blanc-Orange)   → DHT22 DATA + GND
+Paire 2 (Vert/Blanc-Vert)       → HX711 SCK + DOUT
+Paire 3 (Bleu/Blanc-Bleu)       → MAX4466 OUT + GND
+Paire 4 (Marron/Blanc-Marron)   → VCC 5V + GND (alimentation)
+```
+
+- **Avantages** : paires tressées = réduction des interférences électromagnétiques, câble robuste et souple, connecteurs RJ45 permettant un démontage/remplacement rapide, disponible en grande longueur
+- **Longueur utilisée** : ~1–2 m (distance entre le boitier 3D intérieur et la carte ESP32 extérieure)
+
+---
+
+### 3.4 Brochage ESP32 — Nœud capteur
 
 ```
 ESP32 GPIO    Composant       Fonction
@@ -137,30 +215,33 @@ GPIO 26       LoRa DIO0       Interruption TX done
 GPIO 5        LoRa SCK        SPI Clock
 GPIO 19       LoRa MISO       SPI MISO
 GPIO 27       LoRa MOSI       SPI MOSI
+3V3           DHT22 VCC       Alimentation capteur
+VIN (5V)      HX711 VCC       Alimentation pont de jauge
+GND           Tous            Masse commune
 ```
 
 **Cycle de vie du nœud capteur :**
 
 ```
-┌─────────────────────────────────────────────────────┐
-│ RÉVEIL (toutes les ~5 minutes)                      │
-│   ↓                                                 │
-│ Lecture DHT22 → T°, Humidité                        │
-│   ↓                                                 │
-│ Lecture HX711 → Poids (moyenne 10 mesures)          │
-│   ↓                                                 │
-│ Enregistrement audio 1s → FFT → Inférence IA        │
-│   ↓                                                 │
-│ Ajout mesure au buffer local (6 max)                │
-│   ↓                                                 │
-│ Buffer plein ? ──Oui──▶ Transmission LoRa (88B)    │
-│              └─Non──▶ Retour veille profonde        │
-└─────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────┐
+│ RÉVEIL (toutes les ~5 minutes)                            │
+│   ↓                                                       │
+│ Lecture DHT22 (via câble Ethernet, boitier 3D) → T°, HR  │
+│   ↓                                                       │
+│ Lecture HX711 (via câble Ethernet) → Poids (moy. 10 mes.)│
+│   ↓                                                       │
+│ Capture audio MAX4466 → FFT → Inférence IA               │
+│   ↓                                                       │
+│ Ajout mesure au buffer local (6 max)                      │
+│   ↓                                                       │
+│ Buffer plein ? ──Oui──▶ Transmission LoRa (88B)          │
+│              └─Non──▶ Attente (alimentation filaire)      │
+└───────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-### 3.2 Composants de la passerelle (1 exemplaire par rucher)
+### 3.5 Composants de la passerelle (1 exemplaire par rucher)
 
 | Composant | Référence | Rôle |
 |---|---|---|
@@ -196,7 +277,7 @@ Taille paquet    : 88 bytes (BatchPayload)
 
 ---
 
-### 3.3 Serveur / Machine hôte
+### 3.6 Serveur / Machine hôte
 
 | Composant | Spécification | Rôle |
 |---|---|---|
@@ -213,11 +294,10 @@ Taille paquet    : 88 bytes (BatchPayload)
 Le firmware du nœud capteur est développé avec **PlatformIO** (Arduino framework) et implémente un modèle d'inférence IA embarquée pour la classification audio des colonies.
 
 **Responsabilités principales :**
-- Lecture périodique des capteurs (DHT22, HX711, microphone)
+- Lecture périodique des capteurs (DHT22, HX711, microphone) via les fils du câble Ethernet
 - Inférence IA locale (modèle `.tflite` / ONNX) sur le signal audio pour classer l'état de la colonie en 5 catégories : `Normal`, `Missing Queen`, `Hatching`, `Pre-Swarm`, `Swarm`
 - Accumulation de 6 mesures en mémoire (buffer circulaire)
 - Transmission batch LoRa en un seul paquet binaire de 88 bytes
-- Retour en veille profonde (`esp_deep_sleep`) entre chaque mesure pour maximiser l'autonomie
 
 **Rapport technique détaillé** : [`sensor/RAPPORT_TECHNIQUE.md`](sensor/RAPPORT_TECHNIQUE.md)
 
@@ -346,9 +426,9 @@ Voici le parcours complet d'une mesure depuis le capteur jusqu'à l'affichage da
 
 ```
 ① Nœud capteur (ESP32) — toutes les ~5 min
-   ├─ Lecture DHT22 → température (int16, ×10), humidité (uint16, ×10)
-   ├─ Lecture HX711 → poids en grammes (uint32)
-   ├─ Capture audio → inférence IA → code prédiction (uint16, 0-4)
+   ├─ Lecture DHT22 (boitier 3D, via câble Ethernet) → température, humidité
+   ├─ Lecture HX711 (via câble Ethernet) → poids en grammes
+   ├─ Capture audio MAX4466 → inférence IA → code prédiction (0-4)
    └─ Ajout au buffer local
 
 ② Quand buffer = 6 mesures → Transmission LoRa
@@ -485,7 +565,9 @@ BeeSafe est un projet IoT bout en bout qui couvre l'ensemble du spectre techniqu
 Les choix techniques ont été guidés par des contraintes réelles du terrain apicole :
 - **LoRa 433 MHz** pour la pénétration en milieu boisé et la portée > 1 km sans infrastructure réseau
 - **Payload binaire compact** (88 bytes) pour minimiser le Time on Air et l'énergie radio
-- **Veille profonde ESP32** pour une autonomie de plusieurs jours sur batterie
+- **Alimentation 5V filaire** pour une continuité de service garantie sans contrainte de batterie
+- **Boitier 3D vissé dans le réducteur d'entrée** pour une intégration non intrusive dans la ruche, sans modification permanente
+- **Câble Ethernet recyclé** comme bus de capteurs : blindé (paires tressées), robuste, démontable rapidement via connecteurs RJ45
 - **IA embarquée** pour la classification audio sans dépendance réseau
 - **SSE** plutôt que WebSocket pour la compatibilité React Native et la robustesse réseau mobile
 
