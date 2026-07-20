@@ -382,21 +382,6 @@ export default function VueGlobale({ route, navigation }) {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.detectionCard, { marginBottom: s(16) }]}
-          activeOpacity={0.85}
-          onPress={() => navigation.navigate('Detection', { mode: 'queen_place' })}
-        >
-          <View style={[styles.detectionCardIcon, { backgroundColor: '#FF9500' }]}>
-            <Feather name="grid" size={s(28)} color="#fff" />
-          </View>
-          <View style={styles.detectionCardBody}>
-            <Text style={styles.detectionCardTitle}>Localisation de la Reine</Text>
-            <Text style={styles.detectionCardDesc}>Quadrillage 3x3 • Repérage spatial stable</Text>
-          </View>
-          <Feather name="chevron-right" size={s(20)} color={Colors.primary} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
           style={[styles.detectionCard, { marginBottom: s(24) }]}
           activeOpacity={0.85}
           onPress={() => navigation.navigate('FrameAnalysis', {

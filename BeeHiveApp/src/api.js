@@ -17,14 +17,37 @@ export const IP_OPTIONS = {
 // In-memory token store (used on Web and as a local cache on Native)
 let inMemoryToken = null;
 let onUnauthorizedCallback = null;
+let onResetServerCallback = null;
 
 export const setOnUnauthorized = (callback) => {
     onUnauthorizedCallback = callback;
 };
 
+export const setOnResetServer = (callback) => {
+    onResetServerCallback = callback;
+};
+
+export const resetServer = async () => {
+    await setToken(null);
+    setServerIP(null);
+    if (onResetServerCallback) {
+        onResetServerCallback();
+    }
+};
+
 export const setToken = async (token) => {
     inMemoryToken = token;
-    if (Platform.OS !== 'web') {
+    if (Platform.OS === 'web') {
+        try {
+            if (token) {
+                localStorage.setItem('beesafe_jwt', token);
+            } else {
+                localStorage.removeItem('beesafe_jwt');
+            }
+        } catch (e) {
+            console.warn('[LocalStorage] Failed to save/delete token:', e.message);
+        }
+    } else {
         try {
             if (token) {
                 await SecureStore.setItemAsync('beesafe_jwt', token);
@@ -39,7 +62,16 @@ export const setToken = async (token) => {
 
 export const getToken = async () => {
     if (Platform.OS === 'web') {
-        return inMemoryToken;
+        try {
+            const stored = localStorage.getItem('beesafe_jwt');
+            if (stored) {
+                inMemoryToken = stored;
+            }
+            return inMemoryToken;
+        } catch (e) {
+            console.warn('[LocalStorage] Failed to retrieve token:', e.message);
+            return inMemoryToken;
+        }
     }
     try {
         const stored = await SecureStore.getItemAsync('beesafe_jwt');
@@ -55,7 +87,13 @@ export const getToken = async () => {
 
 export const clearToken = async () => {
     inMemoryToken = null;
-    if (Platform.OS !== 'web') {
+    if (Platform.OS === 'web') {
+        try {
+            localStorage.removeItem('beesafe_jwt');
+        } catch (e) {
+            console.warn('[LocalStorage] Failed to clear token:', e.message);
+        }
+    } else {
         try {
             await SecureStore.deleteItemAsync('beesafe_jwt');
         } catch (e) {
@@ -72,6 +110,45 @@ export const setServerIP = (ip) => {
     const protocol = USE_TLS ? 'https' : 'http';
     BASE_URL = `${protocol}://${ip}:3000/api`;
     console.log(`[Network] Using server: ${ip} (${protocol})`);
+
+    if (Platform.OS === 'web') {
+        try {
+            if (ip) {
+                localStorage.setItem('beesafe_server_ip', ip);
+            } else {
+                localStorage.removeItem('beesafe_server_ip');
+            }
+        } catch (e) {
+            console.warn('[LocalStorage] Failed to save/delete server IP:', e.message);
+        }
+    } else {
+        if (ip) {
+            SecureStore.setItemAsync('beesafe_server_ip', ip).catch((e) => {
+                console.warn('[SecureStore] Failed to save server IP:', e.message);
+            });
+        } else {
+            SecureStore.deleteItemAsync('beesafe_server_ip').catch((e) => {
+                console.warn('[SecureStore] Failed to delete server IP:', e.message);
+            });
+        }
+    }
+};
+
+export const getPersistedServerIP = async () => {
+    if (Platform.OS === 'web') {
+        try {
+            return localStorage.getItem('beesafe_server_ip');
+        } catch (e) {
+            console.warn('[LocalStorage] Failed to retrieve server IP:', e.message);
+            return null;
+        }
+    }
+    try {
+        return await SecureStore.getItemAsync('beesafe_server_ip');
+    } catch (e) {
+        console.warn('[SecureStore] Failed to retrieve server IP:', e.message);
+        return null;
+    }
 };
 
 export const getBaseURL = () => {

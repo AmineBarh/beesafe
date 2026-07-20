@@ -232,8 +232,8 @@ export default function DetectionScreen({ route, navigation }) {
   const [fps, setFps] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
   
-  // State for detection mode: 'queen_drone' | 'queen_place' | 'frame_analysis'
-  const [mode, setMode] = useState(route.params?.mode || 'queen_drone');
+  // Detection mode (fixed to 'queen_drone')
+  const mode = 'queen_drone';
   
   // State for stable queen confirmation (k-of-N temporal vote)
   const [isQueenConfirmed, setIsQueenConfirmed] = useState(false);
@@ -245,13 +245,6 @@ export default function DetectionScreen({ route, navigation }) {
   
   // Ref to track historical queen detections across frames
   const queenHistoryRef = useRef([]);
-
-  // Reset states when mode changes
-  useEffect(() => {
-    setDetections([]);
-    setIsQueenConfirmed(false);
-    queenHistoryRef.current = [];
-  }, [mode]);
 
   const { width: screenW, height: screenH } = Dimensions.get('window');
 
@@ -495,68 +488,6 @@ export default function DetectionScreen({ route, navigation }) {
         })}
       </View>
 
-      {/* Grid overlay for Queen Place mode */}
-      {mode === 'queen_place' && (
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <View style={[styles.gridLineV, { left: '33.33%' }]} />
-          <View style={[styles.gridLineV, { left: '66.66%' }]} />
-          <View style={[styles.gridLineH, { top: '33.33%' }]} />
-          <View style={[styles.gridLineH, { top: '66.66%' }]} />
-
-          {/* Active sector highlight */}
-          {(() => {
-            const sector = getQueenSector();
-            if (!sector) return null;
-            const colIndex = sector[0] === 'A' ? 0 : sector[0] === 'B' ? 1 : 2;
-            const rowIndex = sector[1] === '1' ? 0 : sector[1] === '2' ? 1 : 2;
-            return (
-              <View
-                style={[
-                  styles.gridActiveHighlight,
-                  {
-                    left: `${colIndex * 33.33}%`,
-                    top: `${rowIndex * 33.33}%`,
-                    width: '33.33%',
-                    height: '33.33%',
-                  },
-                ]}
-              />
-            );
-          })()}
-
-          {/* Sector labels */}
-          {['1', '2', '3'].map((row, rIdx) =>
-            ['A', 'B', 'C'].map((col, cIdx) => (
-              <Text
-                key={`${col}${row}`}
-                style={[
-                  styles.gridLabel,
-                  {
-                    left: cIdx * (screenW / 3) + s(8),
-                    top: rIdx * (screenH / 3) + s(8),
-                  },
-                ]}
-              >
-                {col}{row}
-              </Text>
-            ))
-          )}
-        </View>
-      )}
-
-      {/* Target frame bracket for Hive Frame Analysis mode */}
-      {mode === 'frame_analysis' && (
-        <View style={StyleSheet.absoluteFill} pointerEvents="none">
-          <View style={styles.frameTargetArea}>
-            <View style={[styles.bracket, styles.bracketTopLeft]} />
-            <View style={[styles.bracket, styles.bracketTopRight]} />
-            <View style={[styles.bracket, styles.bracketBottomLeft]} />
-            <View style={[styles.bracket, styles.bracketBottomRight]} />
-            <Text style={styles.frameTargetLabel}>ZONE D'ANALYSE DU CADRE</Text>
-          </View>
-        </View>
-      )}
-
       {/* Top bar container */}
       <View style={[styles.topBarContainer, { paddingTop: insets.top + s(8) }]}>
         <View style={styles.topHeader}>
@@ -589,36 +520,6 @@ export default function DetectionScreen({ route, navigation }) {
             </View>
           )}
         </View>
-
-        {/* Glassmorphic Segmented Control Switcher */}
-        <View style={styles.modeSelector}>
-          <TouchableOpacity
-            style={[styles.modeTab, mode === 'queen_drone' && styles.modeTabActive]}
-            onPress={() => setMode('queen_drone')}
-            activeOpacity={0.8}
-          >
-            <Feather name="camera" size={14} color={mode === 'queen_drone' ? Colors.onPrimary : '#fff'} />
-            <Text style={[styles.modeTabText, mode === 'queen_drone' && styles.modeTabActiveText]}>Reine & Bourdons</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.modeTab, mode === 'queen_place' && styles.modeTabActive]}
-            onPress={() => setMode('queen_place')}
-            activeOpacity={0.8}
-          >
-            <Feather name="grid" size={14} color={mode === 'queen_place' ? Colors.onPrimary : '#fff'} />
-            <Text style={[styles.modeTabText, mode === 'queen_place' && styles.modeTabActiveText]}>Localisation</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.modeTab, mode === 'frame_analysis' && styles.modeTabActive]}
-            onPress={() => setMode('frame_analysis')}
-            activeOpacity={0.8}
-          >
-            <Feather name="sliders" size={14} color={mode === 'frame_analysis' ? Colors.onPrimary : '#fff'} />
-            <Text style={[styles.modeTabText, mode === 'frame_analysis' && styles.modeTabActiveText]}>Analyse Cadre</Text>
-          </TouchableOpacity>
-        </View>
       </View>
 
       {/* Bottom controls */}
@@ -642,122 +543,28 @@ export default function DetectionScreen({ route, navigation }) {
         )}
 
         {/* Detection summary card */}
-        {isRunning && (
-          mode === 'frame_analysis' ? (
-            <View style={styles.summaryCard}>
-              {(() => {
-                const stats = getFrameStats();
-                return (
-                  <View style={styles.frameStatsContainer}>
-                    <Text style={styles.frameStatsTitle}>Analyse de Cadre en Temps Réel</Text>
-                    
-                    <View style={styles.frameStatsRow}>
-                      <Text style={styles.frameStatLabel}>Abeilles sur le cadre :</Text>
-                      <Text style={styles.frameStatValue}>{stats.beeCount}</Text>
-                    </View>
-                    <View style={styles.frameStatsRow}>
-                      <Text style={styles.frameStatLabel}>Densité estimée :</Text>
-                      <Text style={[
-                        styles.frameStatValue,
-                        { color: stats.density === 'Forte' ? '#34C759' : stats.density === 'Moyenne' ? '#FF9500' : '#FF3B30' }
-                      ]}>
-                        {stats.density}
-                      </Text>
-                    </View>
-
-                    <View style={{ marginVertical: s(6) }}>
-                      <View style={styles.frameStatsRow}>
-                        <Text style={styles.frameStatLabel}>Taux d'occupation :</Text>
-                        <Text style={styles.frameStatValue}>{stats.occupancy}%</Text>
-                      </View>
-                      <View style={styles.progressBarBg}>
-                        <View style={[styles.progressBarFill, { width: `${stats.occupancy}%`, backgroundColor: Colors.primary }]} />
-                      </View>
-                    </View>
-
-                    <View style={styles.compositionContainer}>
-                      <Text style={styles.compositionTitle}>Composition estimée du cadre</Text>
-                      
-                      <View style={styles.compItem}>
-                        <View style={styles.compHeader}>
-                          <Text style={styles.compLabel}>Couvain (estimé)</Text>
-                          <Text style={styles.compValue}>{stats.brood}%</Text>
-                        </View>
-                        <View style={styles.compBarBg}>
-                          <View style={[styles.compBarFill, { width: `${stats.brood}%`, backgroundColor: '#FF9500' }]} />
-                        </View>
-                      </View>
-
-                      <View style={styles.compItem}>
-                        <View style={styles.compHeader}>
-                          <Text style={styles.compLabel}>Miel / Nourriture</Text>
-                          <Text style={styles.compValue}>{stats.honey}%</Text>
-                        </View>
-                        <View style={styles.compBarBg}>
-                          <View style={[styles.compBarFill, { width: `${stats.honey}%`, backgroundColor: '#FFD700' }]} />
-                        </View>
-                      </View>
-
-                      <View style={styles.compItem}>
-                        <View style={styles.compHeader}>
-                          <Text style={styles.compLabel}>Cellules vides / Autre</Text>
-                          <Text style={styles.compValue}>{stats.empty}%</Text>
-                        </View>
-                        <View style={styles.compBarBg}>
-                          <View style={[styles.compBarFill, { width: `${stats.empty}%`, backgroundColor: '#8E8E93' }]} />
-                        </View>
-                      </View>
-                    </View>
-                  </View>
-                );
-              })()}
-            </View>
-          ) : mode === 'queen_place' ? (
-            <View style={styles.summaryCard}>
-              {(() => {
-                const sector = getQueenSector();
-                return (
-                  <View style={styles.queenPlaceCard}>
-                    <View style={[styles.summaryRow, sector ? styles.confirmedQueenRow : null]}>
-                      <Feather name={sector ? 'shield' : 'search'} size={16} color={sector ? '#FFD700' : '#8E8E93'} style={{ marginRight: s(4) }} />
-                      <Text style={[styles.summaryText, sector ? styles.confirmedQueenText : null]}>
-                        {sector ? `Reine localisée : Secteur [ ${sector} ]` : 'Recherche de la reine (Balayage du cadre)...'}
-                      </Text>
-                    </View>
-                    {sector && (
-                      <Text style={styles.queenSectorHint}>
-                        La reine est située dans la zone {sector[0] === 'A' ? 'gauche' : sector[0] === 'B' ? 'centrale' : 'droite'} ({sector[1] === '1' ? 'haut' : sector[1] === '2' ? 'milieu' : 'bas'}).
-                      </Text>
-                    )}
-                  </View>
-                );
-              })()}
-            </View>
-          ) : (
-            (detections.length > 0 || isQueenConfirmed) && (
-              <View style={styles.summaryCard}>
-                {isQueenConfirmed && (
-                  <View style={[styles.summaryRow, styles.confirmedQueenRow]}>
-                    <Feather name="shield" size={16} color="#FFD700" style={{ marginRight: s(4) }} />
-                    <Text style={[styles.summaryText, styles.confirmedQueenText]}>
-                      Reine confirmée (Détection stable)
-                    </Text>
-                  </View>
-                )}
-
-                {CLASS_NAMES.map((name, i) => {
-                  const count = detections.filter(d => d.classId === i).length;
-                  if (count === 0) return null;
-                  return (
-                    <View key={i} style={styles.summaryRow}>
-                      <View style={[styles.legendDot, { backgroundColor: CLASS_COLORS[i] }]} />
-                      <Text style={styles.summaryText}>{count} {name}{count > 1 ? 's' : ''} détecté{count > 1 ? 's' : ''}</Text>
-                    </View>
-                  );
-                })}
+        {isRunning && (detections.length > 0 || isQueenConfirmed) && (
+          <View style={styles.summaryCard}>
+            {isQueenConfirmed && (
+              <View style={[styles.summaryRow, styles.confirmedQueenRow]}>
+                <Feather name="shield" size={16} color="#FFD700" style={{ marginRight: s(4) }} />
+                <Text style={[styles.summaryText, styles.confirmedQueenText]}>
+                  Reine confirmée (Détection stable)
+                </Text>
               </View>
-            )
-          )
+            )}
+
+            {CLASS_NAMES.map((name, i) => {
+              const count = detections.filter(d => d.classId === i).length;
+              if (count === 0) return null;
+              return (
+                <View key={i} style={styles.summaryRow}>
+                  <View style={[styles.legendDot, { backgroundColor: CLASS_COLORS[i] }]} />
+                  <Text style={styles.summaryText}>{count} {name}{count > 1 ? 's' : ''} détecté{count > 1 ? 's' : ''}</Text>
+                </View>
+              );
+            })}
+          </View>
         )}
       </View>
     </View>

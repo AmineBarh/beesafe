@@ -13,7 +13,7 @@ import {
 } from '@expo-google-fonts/dm-sans';
 
 import { s } from '../src/utils/scaling';
-import { apiFetch, getCurrentIP } from '../src/api';
+import { apiFetch, getCurrentIP, resetServer } from '../src/api';
 import { Colors, FontFamily, Radius, Spacing } from '../src/theme';
 import ApiaryMap from '../components/map/ApiaryMap';
 
@@ -230,6 +230,22 @@ export default function RucherListScreen({ navigation }) {
 
   const [fontsLoaded] = useFonts({ DMSans_400Regular, DMSans_700Bold });
 
+  // ── Server Reset ──────────────────────────────────────────────────────────
+
+  const handleSwitchServer = () => {
+    const msg = 'Voulez-vous vous déconnecter et changer de réseau ?';
+    if (Platform.OS === 'web') {
+      if (window.confirm(msg)) {
+        resetServer();
+      }
+    } else {
+      Alert.alert('Changer de serveur', msg, [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Changer', style: 'destructive', onPress: () => resetServer() },
+      ]);
+    }
+  };
+
   // ── Data fetching ─────────────────────────────────────────────────────────
 
   const fetchRuchers = useCallback(async () => {
@@ -239,10 +255,22 @@ export default function RucherListScreen({ navigation }) {
       setRuchers(await res.json());
     } catch (err) {
       const currentIp = getCurrentIP();
-      Alert.alert(
-        'Erreur de connexion', 
-        `Impossible de charger les ruchers.\n\nServeur tenté: ${currentIp}\nErreur: ${err.message}`
-      );
+      const msg = `Impossible de charger les ruchers.\n\nServeur tenté: ${currentIp}\nErreur: ${err.message}`;
+
+      if (Platform.OS === 'web') {
+        if (window.confirm(`${msg}\n\nVoulez-vous changer de réseau ?`)) {
+          resetServer();
+        }
+      } else {
+        Alert.alert(
+          'Erreur de connexion',
+          msg,
+          [
+            { text: 'Réessayer', onPress: fetchRuchers },
+            { text: 'Changer de réseau', style: 'destructive', onPress: () => resetServer() }
+          ]
+        );
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -358,6 +386,13 @@ export default function RucherListScreen({ navigation }) {
             <Text style={styles.wordmark}>BeeSafe</Text>
             <View style={styles.topActions}>
               <TouchableOpacity
+                style={styles.serverBtn}
+                activeOpacity={0.8}
+                onPress={handleSwitchServer}
+              >
+                <Ionicons name="swap-horizontal" size={20} color={Colors.onSurface} />
+              </TouchableOpacity>
+              <TouchableOpacity
                 style={styles.apiculteurBtn}
                 activeOpacity={0.8}
                 onPress={() => navigation.navigate('ApiculteurList')}
@@ -463,6 +498,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: s(Spacing.sm),
+  },
+  serverBtn: {
+    width: s(56),
+    height: s(56),
+    borderRadius: Radius.full,
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: '#E5E5E5',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   apiculteurBtn: {
     flexDirection: 'row',

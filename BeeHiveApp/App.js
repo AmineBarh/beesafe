@@ -18,7 +18,7 @@ import LoginScreen from './screens/LoginScreen';
 import { HiveDataProvider } from './context/HiveDataContext';
 import { StreamProvider } from './context/MqttContext';
 import ConnectionStatusBanner from './components/ConnectionStatusBanner';
-import { IP_OPTIONS, setServerIP, getToken, setOnUnauthorized } from './src/api';
+import { IP_OPTIONS, setServerIP, getToken, setOnUnauthorized, getPersistedServerIP, setOnResetServer } from './src/api';
 import { Colors } from './src/theme';
 import { s } from './src/utils/scaling';
 import beesafelogo from './assets/splash-icon.png';
@@ -66,20 +66,33 @@ export default function App() {
       setIsAuthenticated(false);
     });
 
-    // Check for existing token
-    const checkAuth = async () => {
+    // Configure reset server callback
+    setOnResetServer(() => {
+      setServerReady(false);
+      setIsAuthenticated(false);
+    });
+
+    // Check for existing server IP and token
+    const checkAuthAndServer = async () => {
       try {
+        const savedIp = await getPersistedServerIP();
+        if (savedIp) {
+          setServerIP(savedIp);
+          setSelectedIp(savedIp);
+          setServerReady(true);
+        }
+
         const token = await getToken();
         if (token) {
           setIsAuthenticated(true);
         }
       } catch (e) {
-        console.warn('Auth check error:', e);
+        console.warn('Auth/Server check error:', e);
       } finally {
         setIsCheckingAuth(false);
       }
     };
-    checkAuth();
+    checkAuthAndServer();
   }, []);
 
   const pickServer = (ip) => {
@@ -162,7 +175,10 @@ export default function App() {
       <SafeAreaProvider>
         <LoginScreen
           onLoginSuccess={() => setIsAuthenticated(true)}
-          onBackToChangeServer={() => setServerReady(false)}
+          onBackToChangeServer={() => {
+            setServerIP(null);
+            setServerReady(false);
+          }}
         />
       </SafeAreaProvider>
     );
