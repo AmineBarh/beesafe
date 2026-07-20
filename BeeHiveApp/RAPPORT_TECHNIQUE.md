@@ -48,6 +48,7 @@ BeeHiveApp est destinée à un usage terrain dans un environnement contraignant 
 - Permettre la saisie de données **sans frappe** (saisie vocale)
 - Proposer une **détection de reine en temps réel** directement depuis la caméra du téléphone, sans envoyer d'images sur le réseau
 - Afficher les données capteurs avec une latence imperceptible
+- **Mémoriser le serveur et la session** entre les redémarrages — l'apiculteur ne doit pas re-saisir l'IP ni se reconnecter à chaque ouverture
 
 ### 2.2 Objectifs techniques
 
@@ -55,7 +56,8 @@ BeeHiveApp est destinée à un usage terrain dans un environnement contraignant 
 - **Embarqué** : exécuter l'inférence YOLO11 entièrement sur l'appareil, sans dépendance réseau
 - **Robustesse** : gérer les déconnexions réseau, les crashs d'application et les transitions arrière-plan/premier plan
 - **Ergonomie terrain** : saisie vocale, grandes zones tactiles, navigation intuitive
-- **Multi-plateforme** : fonctionner sur Android et iOS depuis une base de code unique
+- **Multi-plateforme** : fonctionner sur Android, iOS et Web depuis une base de code unique
+- **Persistance de session** : token JWT et IP serveur sauvegardés de manière sécurisée entre les sessions
 
 ---
 
@@ -76,7 +78,7 @@ L'application est structurée en cinq couches fonctionnelles :
                          │
 ┌────────────────────────▼────────────────────────────────┐
 │              COUCHE SERVICE                              │
-│   src/api.js (HTTP) + ONNX Inference + Speech            │
+│   src/api.js (HTTP + Persistance) + ONNX + Speech        │
 └────────────────────────┬────────────────────────────────┘
                          │
 ┌────────────────────────▼────────────────────────────────┐
@@ -87,7 +89,7 @@ L'application est structurée en cinq couches fonctionnelles :
                          │
 ┌────────────────────────▼────────────────────────────────┐
 │              COUCHE SYSTÈME                              │
-│   Android / iOS · Hermes JS Engine · OnnxRuntime          │
+│   Android / iOS / Web · Hermes JS Engine · OnnxRuntime   │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -109,7 +111,7 @@ SafeAreaProvider
 
 ### 4.1 React Native avec Expo SDK 54
 
-React Native a été choisi pour sa capacité à partager l'essentiel du code entre Android et iOS depuis une seule base de code JavaScript. Expo SDK 54 apporte un accès simplié aux modules natifs (caméra, GPS, stockage sécurisé, synthèse vocale, cartes) sans nécessiter d'écrire du code natif Swift ou Kotlin.
+React Native a été choisi pour sa capacité à partager l'essentiel du code entre Android et iOS depuis une seule base de code JavaScript. Expo SDK 54 apporte un accès simplifié aux modules natifs (caméra, GPS, stockage sécurisé, synthèse vocale, cartes) sans nécessiter d'écrire du code natif Swift ou Kotlin.
 
 L'utilisation d'**Expo Development Client** (plutôt qu'Expo Go) est nécessaire dans ce projet car plusieurs dépendances (`onnxruntime-react-native`, `expo-maps`) nécessitent du code natif compilé non disponible dans Expo Go standard.
 
@@ -129,33 +131,42 @@ Pour le flux SSE, `expo/fetch` (disponible depuis Expo SDK 52+) a été utilisé
 
 Plutôt que d'embarquer une librairie de charts complète (Victory, Recharts, etc.), les graphiques sparklines et barres sont construits directement en SVG via `react-native-svg`. Cette approche réduit la taille du bundle, donne un contrôle total sur le rendu, et permet d'implémenter exactement les visualisations nécessaires (sparkline avec min/max mis en évidence, bar chart minimaliste) sans surcharge fonctionnelle.
 
+### 4.6 Stockage persistant multi-plateforme
+
+La persistance de la session (token JWT + IP serveur) utilise deux backends selon la plateforme :
+
+- **iOS / Android** : `expo-secure-store` — données chiffrées dans le Keychain iOS ou le Keystore Android, inaccessibles aux autres applications
+- **Web** : `localStorage` — stockage navigateur standard, adapté aux contraintes de la plateforme web où SecureStore n'est pas disponible
+
+La sélection du backend est transparente pour les écrans : toute l'abstraction est centralisée dans `src/api.js`.
+
 ---
 
 ## 5. Structure du projet et organisation du code
 
 ```
 BeeHiveApp/
-├── App.js                   # Bootstrap : boot flow, auth, navigation
+├── App.js                   # Bootstrap : boot flow, auth, persistance, navigation
 ├── index.js                 # Expo registerRootComponent
 ├── app.config.js            # Configuration Expo dynamique
 ├── eas.json                 # Profils de build EAS
 ├── screens/                 # Écrans (10 fichiers, 6 à 56 Ko chacun)
 │   ├── LoginScreen.js       # 8.9 Ko
-│   ├── RucherListScreen.js  # 19.5 Ko
+│   ├── RucherListScreen.js  # ~20 Ko  ← bouton changement de serveur ajouté
 │   ├── RucherFormScreen.js  # 15.3 Ko
 │   ├── RucherDetailScreen.js# 15.0 Ko
 │   ├── RuchesOverview.js    # 24.2 Ko
-│   ├── VueGlobale.js        # 34.9 Ko
+│   ├── VueGlobale.js        # 34.9 Ko  ← bouton queen_place supprimé
 │   ├── InterventionScreen.js# 6.0 Ko
 │   ├── ApiculteurListScreen.js # 23.1 Ko
-│   ├── DetectionScreen.js   # 39.8 Ko ← pièce maîtresse
-│   └── FrameAnalysisScreen.js # 56.6 Ko ← écran le plus volumineux
+│   ├── DetectionScreen.js   # ~18 Ko  ← simplifié : mode unique queen_drone
+│   └── FrameAnalysisScreen.js # 56.6 Ko
 ├── components/             # Bibliothèque de 22+ composants réutilisables
 ├── context/
 │   ├── HiveDataContext.js   # Store global des ruches
 │   └── MqttContext.js       # StreamProvider SSE
 ├── src/
-│   ├── api.js               # Client HTTP centralisé
+│   ├── api.js               # Client HTTP centralisé + persistance JWT + IP
 │   ├── theme.js             # Design tokens
 │   ├── transitions.js       # Helpers d'animation
 │   └── utils/scaling.js     # Fonction s() de mise à l'échelle
@@ -164,55 +175,107 @@ BeeHiveApp/
     └── model.onnx           # Modèle YOLO11 exporté en ONNX
 ```
 
-Les écrans les plus volumineux (`DetectionScreen.js` à 39.8 Ko, `FrameAnalysisScreen.js` à 56.6 Ko, `VueGlobale.js` à 34.9 Ko) sont ceux qui intègrent les logiques les plus complexes : pipeline d'inférence ONNX, visualisation historique avec downsampling, et analyse d'image cadre respectivement.
+Les écrans les plus volumineux (`FrameAnalysisScreen.js` à 56.6 Ko, `VueGlobale.js` à 34.9 Ko) sont ceux qui intègrent les logiques les plus complexes : analyse d'image cadre et visualisation historique avec downsampling respectivement. `DetectionScreen.js` a été significativement simplifié suite à la suppression des modes `queen_place` et `frame_analysis`.
 
 ---
 
 ## 6. Flux de démarrage (Boot Flow)
 
-L'application exécute une **séquence de démarrage en trois étapes** avant d'afficher l'interface principale, garantissant que tous les prérequis (serveur, authentification) sont remplis.
+L'application exécute une **séquence de démarrage en trois étapes** avant d'afficher l'interface principale. Depuis la dernière mise à jour, les étapes 1 et 2 tentent d'abord de **restaurer automatiquement** le serveur et la session depuis le stockage persistant, évitant à l'apiculteur de reconfigurer l'application à chaque ouverture.
 
 ```
 Démarrage App.js
        │
        ▼
-┌──────────────────────────────────────┐
-│  Étape 1 : Vérification JWT               │
-│  Lecture expo-secure-store                │
-└──────────────┬───────────────────────┘
-               │ Token trouvé ?  
-       ┌─────┴──────┐
-      OUI      │        NON
-       │       ▼
-       │  ┌──────────────────────────────────────┐
-       │  │  Étape 2 : Sélecteur de serveur        │
-       │  │  Réseau Campus (LAN) ou IP Publique   │
-       │  └──────────────────┬────────────────────┘
-       │                       │
-       │  ┌──────────────────▼────────────────────┐
-       │  │  Étape 3 : LoginScreen                 │
-       │  │  POST /api/auth/login + save JWT       │
-       │  └──────────────────┬────────────────────┘
-       │                       │
-       └────────────────────▼
-┌──────────────────────────────────────┐
-│  Navigateur principal                     │
-│  StreamProvider + HiveDataProvider        │
-│  Stack.Navigator (9 écrans)               │
-└──────────────────────────────────────┘
+┌──────────────────────────────────────────────────────┐
+│  Étape 1 : Restauration de l'IP serveur persistée    │
+│  getPersistedServerIP() → SecureStore / localStorage │
+│  Si trouvée → setServerIP() + setServerReady(true)   │
+└──────────────────────────┬───────────────────────────┘
+                           │ IP trouvée ?  
+                   ┌───────┴────────┐
+                  OUI              NON
+                   │                ▼
+                   │  ┌─────────────────────────────────────┐
+                   │  │  Sélecteur de serveur               │
+                   │  │  Campus (LAN) ou IP Publique         │
+                   │  └─────────────────┬───────────────────┘
+                   │                    │
+                   └────────────────────┤
+                                        ▼
+┌──────────────────────────────────────────────────────┐
+│  Étape 2 : Restauration du token JWT persisté        │
+│  getToken() → SecureStore / localStorage             │
+└──────────────────────────┬───────────────────────────┘
+                           │ Token trouvé ?  
+                   ┌───────┴────────┐
+                  OUI              NON
+                   │                ▼
+                   │  ┌─────────────────────────────────────┐
+                   │  │  LoginScreen                        │
+                   │  │  POST /api/auth/login + save JWT    │
+                   │  └─────────────────┬───────────────────┘
+                   │                    │
+                   └────────────────────┤
+                                        ▼
+┌──────────────────────────────────────────────────────┐
+│  Navigateur principal                                │
+│  StreamProvider + HiveDataProvider                   │
+│  Stack.Navigator (9 écrans)                          │
+└──────────────────────────────────────────────────────┘
 ```
 
-**Particularité du sélecteur de serveur** : l'URL de base de l'API est configurée globalement à l'exécution via `setServerIP()` dans `src/api.js`. Tous les appels HTTP ultérieurs utilisent dynamiquement cette URL. Ce mécanisme élimine le besoin de reconstruire l'application pour changer de réseau cible — particulièrement utile en phase de développement et de test terrain.
+**Particularité du sélecteur de serveur** : l'URL de base de l'API est configurée globalement à l'exécution via `setServerIP()` dans `src/api.js`. Tous les appels HTTP ultérieurs utilisent dynamiquement cette URL, et l'IP est désormais persistée entre les sessions. Ce mécanisme élimine le besoin de reconstruire l'application pour changer de réseau cible.
+
+**Changement de serveur en cours d'utilisation** : depuis `RucherListScreen`, un bouton dédié (icône `swap-horizontal`) permet à l'utilisateur de se déconnecter et de changer de réseau à tout moment. L'action appelle `resetServer()` qui efface le token et l'IP persistés, puis redirige vers le sélecteur de serveur.
 
 ---
 
 ## 7. Gestion de l'authentification
 
-### 7.1 Stockage sécurisé du token
+### 7.1 Stockage sécurisé du token — Persistance multi-plateforme
 
-Le token JWT est stocké dans `expo-secure-store`, qui utilise le **Keychain** sur iOS et le **Keystore** sur Android. Ces zones de stockage chiffrées sont inaccessibles aux autres applications et persistent entre les redémarrages de l'application, offrant un niveau de sécurité supérieur à `AsyncStorage` (non chiffré).
+Le token JWT est désormais persisté **entre les redémarrages de l'application** via deux mécanismes selon la plateforme :
 
-### 7.2 Auto-logout global
+| Plateforme | Backend de stockage | Niveau de sécurité |
+|---|---|---|
+| iOS | Keychain (expo-secure-store) | Chiffrement AES-256, isolement par app |
+| Android | Keystore (expo-secure-store) | Chiffrement matériel ou logiciel |
+| Web | localStorage | Stockage navigateur, persistant entre onglets |
+
+Sur iOS et Android, les zones de stockage chiffrées sont inaccessibles aux autres applications et persistent entre les redémarrages. Sur Web, `localStorage` a été ajouté comme backend de fallback, car `expo-secure-store` n'est pas disponible sur cette plateforme.
+
+### 7.2 Persistance de l'IP serveur
+
+En parallèle du token, l'adresse IP du serveur sélectionné est également persistée dans le même backend de stockage (`SecureStore` ou `localStorage`). Au démarrage, `getPersistedServerIP()` est appelé avant la vérification du token : si une IP est trouvée, le serveur est configuré automatiquement et l'étape de sélection de serveur est sautée.
+
+```js
+// Séquence dans App.js au montage
+const savedIp = await getPersistedServerIP();
+if (savedIp) {
+  setServerIP(savedIp);     // configure le BASE_URL dans api.js
+  setSelectedIp(savedIp);   // met à jour l'affichage
+  setServerReady(true);     // saute l'étape de sélection serveur
+}
+```
+
+### 7.3 Réinitialisation de session — resetServer()
+
+Une nouvelle fonction `resetServer()` est exposée par `src/api.js`. Elle efface simultanément le token JWT et l'IP serveur du stockage persistant, puis déclenche le callback `onResetServerCallback` enregistré par `App.js`, ce qui redirige l'utilisateur vers le sélecteur de serveur :
+
+```js
+export const resetServer = async () => {
+    await setToken(null);      // efface JWT du stockage
+    setServerIP(null);         // efface IP du stockage
+    if (onResetServerCallback) {
+        onResetServerCallback(); // → App.js : setServerReady(false)
+    }
+};
+```
+
+Cette fonction est appelée depuis `RucherListScreen` via le bouton de changement de serveur (icône `swap-horizontal` dans la barre de titre), et également automatiquement lors d'une erreur de connexion si l'utilisateur choisit de changer de réseau.
+
+### 7.4 Auto-logout global
 
 Un mécanisme d'auto-logout est implémenté via un callback global enregistré dans `src/api.js` :
 
@@ -223,9 +286,9 @@ Un mécanisme d'auto-logout est implémenté via un callback global enregistré 
 
 Ce mécanisme garantit qu'un token expiré ou révoqué déconnecte l'utilisateur peu importe l'écran où il se trouve, sans avoir à gérer le cas d'erreur 401 dans chaque composant individuellement.
 
-### 7.3 ErrorBoundary comme filet de sécurité
+### 7.5 ErrorBoundary comme filet de sécurité
 
-Un composant `ErrorBoundary` de classe enveloppe l'intégralité de l'arbre applicatif. Il intercepte toute exception JavaScript non gérée et affiche un écran de crash stylisé (fond sombre, titre doré, stack trace monospace) à la place de l'écran blanc natif. Cela est particulierèment critique pour un usage terrain où l'apiculteur ne peut pas brancher un débogueur.
+Un composant `ErrorBoundary` de classe enveloppe l'intégralité de l'arbre applicatif. Il intercepte toute exception JavaScript non gérée et affiche un écran de crash stylisé (fond sombre, titre doré, stack trace monospace) à la place de l'écran blanc natif. Cela est particulièrement critique pour un usage terrain où l'apiculteur ne peut pas brancher un débogueur.
 
 ---
 
@@ -368,13 +431,18 @@ Reine confirmée si : count(True) >= K=4 parmi les 7 derniers frames
 
 Avec N=7 et K=4, la reine doit être détectée dans plus de 57% des frames récents pour être confirmée. Ce paramétrage offre un bon équilibre entre réactivité (détection rapide) et stabilité (pas de clignotement).
 
-### 9.5 Trois modes de détection
+### 9.5 Mode de détection unique — queen_drone
 
-**Mode 1 — Reine & Bourdons** : pipeline complet, bounding boxes live, compteur FPS, statut "Reine confirmée".
+Suite à une simplification du module, `DetectionScreen` ne propose plus qu'un **unique mode de détection** : `queen_drone`.
 
-**Mode 2 — Localisation** : une grille 3×3 (colonnes A/B/C, rangées 1/2/3) est superposée au flux caméra. Quand la reine est confirmée, le secteur correspondant est mis en évidence et sa position est exprimée en langage naturel (ex. : « secteur B2 — zone centrale, milieu »). Ce mode est conçu pour que l'apiculteur puisse noter la position de la reine sur son cadre sans regarder les coordonnées.
+Les modes `queen_place` (localisation secteur 3×3) et `frame_analysis` (statistiques de densité/composition) ont été retirés pour les raisons suivantes :
+- Le sélecteur de mode (3 onglets glassmorphiques) ajoutait de la complexité d'interface sans valeur immédiate en conditions terrain
+- Le mode `frame_analysis` nécessitait une calibration et des heuristiques non validées empiriquement
+- Le mode `queen_place` doublonnait partiellement la fonctionnalité de `FrameAnalysisScreen`
 
-**Mode 3 — Analyse Cadre** : des guides d'angle délimitent une zone d'analyse. Seules les détections dans cette zone sont comptabilisées. Des statistiques de densité (Faible/Moyenne/Forte), de taux d'occupation et de composition estimée (Couvain/Miel/Cellules vides) sont affichées en temps réel.
+**Mode queen_drone** (seul mode actif) : pipeline complet d'inférence ONNX, bounding boxes live sur le flux caméra, compteur FPS, badge de statut « Reine confirmée » via le vote temporel k-sur-N, compteur de bourdons détectés.
+
+Le bouton **« Localisation de la Reine »** (qui naviguait vers `DetectionScreen` en mode `queen_place`) a également été retiré de l'écran `VueGlobale`.
 
 ---
 
@@ -390,21 +458,29 @@ Les graphiques `Sparkline` affichent les 100 dernières mesures de chaque métri
 
 Cet écran requiert le downsampling adaptatif du backend. Selon la plage sélectionnée par l'utilisateur (1 jour, 1 semaine, 1 mois, tout), une requête `GET /api/mesures/history?nodeId=&field=&range=` est effectuée. Le résultat est rendu sous forme de graphique SVG via `react-native-svg`. Trois onglets organisent la vue : **Données**, **Interventions**, **Analyse**.
 
-### 10.3 RucherFormScreen — Formulaire GPS (15.3 Ko)
+La section IA propose désormais un seul bouton d'accès à `DetectionScreen` (mode `queen_drone`). Le bouton « Localisation de la Reine » (mode `queen_place`) a été supprimé.
+
+### 10.3 RucherListScreen — Liste des ruchers (~20 Ko)
+
+En plus de la liste des ruchers et de la carte interactive, cet écran intègre désormais un **bouton de changement de serveur** dans la barre de titre (icône `swap-horizontal`, style rond identique au bouton apiculteur). Ce bouton appelle `handleSwitchServer()` qui affiche une confirmation native (`Alert.alert` sur mobile, `window.confirm` sur Web) avant de déclencher `resetServer()`.
+
+La gestion des erreurs de connexion a également été améliorée : en cas d'échec du chargement des ruchers, l'alerte propose désormais deux actions — « Réessayer » et « Changer de réseau » — au lieu d'un simple message d'erreur sans action possible.
+
+### 10.4 RucherFormScreen — Formulaire GPS (15.3 Ko)
 
 La fonctionnalité remarquable de cet écran est l'**auto-complétion de l'adresse par GPS**. Un appui sur le bouton GPS déclenche `expo-location` pour obtenir les coordonnées, puis les envoie à `GET /api/weather/geocoding` (proxy Open-Meteo) pour les convertir en adresse lisible, qui est injectée automatiquement dans le champ d'adresse. Un aperçu carte inline (`expo-maps`) affiche en temps réel la position de l'épingle.
 
-### 10.4 InterventionScreen — Saisie vocale (6.0 Ko)
+### 10.5 InterventionScreen — Saisie vocale (6.0 Ko)
 
 Malgré sa taille réduite, cet écran intègre une fonctionnalité clé pour l'ergonomie terrain : la **saisie vocale** via `expo-speech-recognition`. L'apiculteur appuie sur le bouton micro dans `InterventionFormModal`, dicte ses observations, et la transcription s'insère en temps réel dans le champ de notes. Aucune frappe n'est nécessaire, ce qui est critique lors des inspections avec des gants.
 
-### 10.5 DetectionScreen — PIÈCE MAÎTRESSE (39.8 Ko)
+### 10.6 DetectionScreen — Détection ONNX on-device (~18 Ko)
 
-Le plus complexe techniquement. Ce fichier contient l'intégralité du pipeline d'inférence ONNX détaillé en section 9, les trois modes de détection, le vote temporel k-sur-N, le rendu des bounding boxes en SVG superposé au flux caméra, et la gestion du cycle de vie caméra (ouverture/fermeture propre pour libérer les ressources natives).
+Simplifiée depuis la suppression des modes `queen_place` et `frame_analysis`, ce fichier contient désormais uniquement le pipeline d'inférence ONNX en mode `queen_drone` (détaillé en section 9), le vote temporel k-sur-N, le rendu des bounding boxes en SVG superposé au flux caméra, et la gestion du cycle de vie caméra (ouverture/fermeture propre pour libérer les ressources natives). Le mode est désormais fixé en constante (`const mode = 'queen_drone'`) sans interface de sélection.
 
-### 10.6 FrameAnalysisScreen — Analyse par photo (56.6 Ko)
+### 10.7 FrameAnalysisScreen — Analyse par photo (56.6 Ko)
 
-L'écran le plus volumineux. Il permet l'analyse de photos statiques de cadres de ruche. L'image peut être choisie dans la galerie (`expo-image-picker`) ou capturée sur le moment. L'analyse est envoyée au backend (contrairement à `DetectionScreen` qui est 100% on-device). Les résultats annotated sont affichés avec des statistiques et un historique des analyses passées pour la ruche concernée.
+L'écran le plus volumineux. Il permet l'analyse de photos statiques de cadres de ruche. L'image peut être choisie dans la galerie (`expo-image-picker`) ou capturée sur le moment. L'analyse est envoyée au backend (contrairement à `DetectionScreen` qui est 100% on-device). Les résultats annotés sont affichés avec des statistiques et un historique des analyses passées pour la ruche concernée.
 
 ---
 
@@ -434,7 +510,7 @@ L'application dispose d'une bibliothèque de **22+ composants réutilisables** o
 **Composants cartographiques**
 - `ApiaryMap.js` (web fallback)
 - `ApiaryMap.native.js` (expo-maps, résolu automatiquement par Metro)
-- `WeatherCard` : widget météo proxéfié
+- `WeatherCard` : widget météo proxifié
 
 La convention de fichiers séparés `.js` / `.native.js` pour `ApiaryMap` est un exemple du **platform-specific file resolution** de Metro : l'import `./ApiaryMap` résout automatiquement vers `ApiaryMap.native.js` sur iOS/Android et `ApiaryMap.js` sur le web, sans conditionnel dans le code appelant.
 
@@ -474,7 +550,99 @@ Tous les `fontSize`, `padding`, `margin`, `borderRadius` de l'application sont w
 
 `src/api.js` est le point d'entrée unique pour tous les appels réseau vers le backend. Il fournit :
 
-- **`setServerIP(ip)`** : met à jour l'URL de base à l'exécution (appelé depuis le sélecteur de serveur)
+- **`setServerIP(ip)`** : met à jour l'URL de base à l'exécution ET persiste l'IP dans SecureStore/localStorage
+- **`getPersistedServerIP()`** : lit l'IP persistée au démarrage pour restaurer la session serveur
+- **`resetServer()`** : efface token + IP du stockage persistant, puis déclenche le callback de réinitialisation
 - **`apiFetch(path, options)`** : encapsule `fetch` avec l'injection automatique du header `Authorization: Bearer <token>` et l'interception des réponses 401
-- **`getToken()` / `clearToken()`** : lecture/écriture du JWT dans `expo-secure-store`
-- **`setOnUnauthorized(cb)`** : enregistre le callback global de
+- **`getToken()` / `setToken()` / `clearToken()`** : lecture/écriture/suppression du JWT dans SecureStore (iOS/Android) ou localStorage (Web)
+- **`setOnUnauthorized(cb)`** : enregistre le callback global de déconnexion sur 401
+- **`setOnResetServer(cb)`** : enregistre le callback global de réinitialisation serveur
+
+### 13.1 Architecture de la persistance dans api.js
+
+```
+┌─────────────────────────────────────────────────────┐
+│                   src/api.js                        │
+│                                                     │
+│  Variables en mémoire :                             │
+│  ┌─────────────────┐  ┌─────────────────────────┐  │
+│  │ inMemoryToken   │  │ BASE_URL (IP courante)   │  │
+│  └────────┬────────┘  └───────────┬─────────────┘  │
+│           │  Synchronisé avec     │  Synchronisé avec│
+│           ▼                       ▼                 │
+│  ┌─────────────────────────────────────────────┐   │
+│  │  Stockage persistant                        │   │
+│  │  iOS/Android : expo-secure-store (Keychain) │   │
+│  │  Web         : localStorage                 │   │
+│  │  Clés : 'beesafe_jwt', 'beesafe_server_ip'  │   │
+│  └─────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────┘
+```
+
+---
+
+## 14. Build et déploiement avec EAS
+
+L'application utilise **Expo Application Services (EAS)** pour la compilation et la distribution. Les profils de build sont définis dans `eas.json` :
+
+| Profil | Environnement | Cible | Usage |
+|---|---|---|---|
+| `development` | dev | Device physique | Développement avec Expo Dev Client |
+| `preview` | staging | APK interne | Tests QA sans passer par le store |
+| `production` | prod | AAB / IPA | Publication Play Store / App Store |
+
+La configuration dynamique dans `app.config.js` permet d'injecter les variables d'environnement (URL de l'API, etc.) au moment du build selon le profil, sans coder en dur les valeurs dans le code source.
+
+---
+
+## 15. Problèmes rencontrés et solutions
+
+### 15.1 ReadableStream non disponible sur Hermes (résolu)
+
+**Problème** : `fetch().body.getReader()` retournait `undefined` sur le moteur JS Hermes utilisé par React Native, rendant l'implémentation SSE impossible avec le `fetch` standard.
+
+**Solution** : Migration vers `expo/fetch` (Expo SDK 52+) qui polyfille correctement `ReadableStream` sur Hermes, permettant la lecture incrémentale du flux SSE.
+
+### 15.2 Taille du bundle ONNX (résolu)
+
+**Problème** : Le modèle `model.onnx` (YOLO11) pèse plusieurs dizaines de Mo, ce qui augmente significativement la taille de l'APK/IPA.
+
+**Solution** : Utilisation de `@expo/metro-config` avec un transformateur personnalisé pour que Metro traite les fichiers `.onnx` comme des assets binaires (non transpilés), et configuration de `.easignore` pour exclure les modèles des builds de développement.
+
+### 15.3 Persistance sur Web (résolu)
+
+**Problème** : `expo-secure-store` n'est pas disponible sur la plateforme Web, ce qui empêchait la persistance du token JWT et de l'IP serveur sur navigateur.
+
+**Solution** : Ajout de `localStorage` comme backend de stockage pour la plateforme Web dans `src/api.js`, avec détection automatique via `Platform.OS === 'web'`. La logique est encapsulée dans les mêmes fonctions `getToken()`, `setToken()`, `setServerIP()`, `getPersistedServerIP()` — aucune modification n'est nécessaire dans les écrans.
+
+### 15.4 Complexité du mode de détection (simplifié)
+
+**Problème** : Le sélecteur de mode (3 onglets : Reine & Bourdons / Localisation / Analyse Cadre) ajoutait une complexité d'interface et de code difficile à maintenir, avec des modes reposant sur des heuristiques non validées.
+
+**Solution** : Simplification à un mode unique `queen_drone`, le plus robuste et le plus utilisé. Les modes `queen_place` et `frame_analysis` ont été retirés. La localisation fine et l'analyse de composition restent disponibles via `FrameAnalysisScreen` (analyse photo statique).
+
+---
+
+## 16. Perspectives d'évolution
+
+- **Modèle ONNX amélioré** : entraînement sur un dataset plus large et annoté, amélioration du rappel en conditions d'éclairage difficile
+- **Notifications push** : alertes en cas de valeurs anormales de température, poids ou prédiction IA (essaimage imminent)
+- **Mode hors-ligne** : mise en cache des données récentes avec `@react-native-async-storage/async-storage` pour consultation sans réseau
+- **Ré-introduction conditionnelle des modes de détection** : si les heuristiques de localisation et d'analyse cadre sont validées empiriquement sur terrain
+- **Tests automatisés** : couverture Jest + React Native Testing Library des composants critiques (StreamProvider, api.js)
+
+---
+
+## 17. Conclusion
+
+BeeHiveApp illustre la convergence entre un objet métier très spécialisé (la ruche d'abeilles) et les capacités actuelles du développement mobile cross-platform : streaming de données IoT en temps réel, inférence IA embarquée sans réseau, ergonomie terrain avec saisie vocale, et déploiement multi-plateforme depuis une base de code unique.
+
+Les évolutions récentes ont renforcé deux axes importants :
+- **La robustesse de session** : la persistance automatique du token et de l'IP serveur supprime la friction de reconfiguration à chaque ouverture — essentielle pour un outil terrain
+- **La simplicité d'interface** : la suppression des modes de détection non validés réduit la courbe d'apprentissage et améliore la fiabilité perçue
+
+Le choix de React Native + Expo SDK 54 s'est avéré pertinent : une seule base de code supporte Android, iOS et Web, avec accès aux modules natifs critiques (ONNX, SecureStore, GPS, caméra) sans écrire une ligne de Swift ou Kotlin.
+
+---
+
+*Document généré dans le cadre du stage de 4ème année — ESIEA Paris, 2026.*
