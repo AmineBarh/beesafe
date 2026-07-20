@@ -1,91 +1,91 @@
 # 🐝 BeeHiveApp — Frontend
 
-> **React Native (Expo) mobile application for the BeeSafe IoT hive monitoring platform.**  
-> Built with Expo SDK 54 · React 19.1.0 · React Native 0.81.5
+> **Application mobile React Native (Expo) pour la plateforme IoT de surveillance de ruches BeeSafe.**  
+> Expo SDK 54 · React 19.1.0 · React Native 0.81.5
 
 ---
 
-## Table of Contents
+## Table des matières
 
-- [Overview](#overview)
-- [Tech Stack](#tech-stack)
-- [Project Structure](#project-structure)
-- [App Entry & Boot Flow](#app-entry--boot-flow)
-- [Screens](#screens)
-- [Components](#components)
-- [Context Providers](#context-providers)
-- [src/ Layer — API, Theme, Utils](#src-layer)
-- [Key Unique Features](#key-unique-features)
-- [Installation & Running](#installation--running)
-- [Environment Variables](#environment-variables)
-- [Build & Deployment (EAS)](#build--deployment-eas)
-
----
-
-## Overview
-
-BeeHiveApp is the mobile frontend of the **BeeSafe** project — an IoT-based smart beehive monitoring system designed for beekeepers. The app connects to a Node.js/MongoDB backend over a persistent **Server-Sent Events (SSE)** stream and allows beekeepers to:
-
-- Monitor apiaries (ruchers) and individual hives (ruches) in real time
-- Visualize sensor data: temperature, humidity, weight, LoRa RSSI/SNR
-- Receive AI/ML hive-state predictions (Normal, Reine manquante, Pré-essaimage, Essaimage…)
-- Run **on-device queen bee detection** using a bundled YOLO11 ONNX model
-- Log hive inspections (interventions) with voice dictation support
-- Manage apiary locations with GPS and an interactive map
-- View weather forecasts tied to the GPS coordinates of each apiary
+- [Présentation](#présentation)
+- [Stack technique](#stack-technique)
+- [Structure du projet](#structure-du-projet)
+- [Point d'entrée & Flux de démarrage](#point-dentrée--flux-de-démarrage)
+- [Écrans](#écrans)
+- [Composants](#composants)
+- [Contextes (Providers)](#contextes-providers)
+- [Couche src/ — API, Thème, Utilitaires](#couche-src)
+- [Fonctionnalités clés & originalités](#fonctionnalités-clés--originalités)
+- [Installation & Lancement](#installation--lancement)
+- [Variables d'environnement](#variables-denvironnement)
+- [Build & Déploiement (EAS)](#build--déploiement-eas)
 
 ---
 
-## Tech Stack
+## Présentation
 
-| Library | Version | Purpose |
+BeeHiveApp est le frontend mobile du projet **BeeSafe** — un système intelligent de surveillance de ruches connectées. L'application se connecte à un backend Node.js/MongoDB via un flux **Server-Sent Events (SSE)** persistant et permet aux apiculteurs de :
+
+- Surveiller les ruchers et les ruches individuelles en temps réel
+- Visualiser les données capteurs : température, humidité, poids, RSSI/SNR LoRa
+- Recevoir les prédictions IA sur l'état de la colonie (Normal, Reine manquante, Pré-essaimage, Essaimage…)
+- Lancer une **détection de reine embarquée** via un modèle YOLO11 ONNX exécuté directement sur l'appareil
+- Enregistrer les inspections (interventions) avec dictation vocale
+- Gérer les emplacements de ruchers avec GPS et carte interactive
+- Consulter les prévisions météo liées aux coordonnées GPS de chaque rucher
+
+---
+
+## Stack technique
+
+| Bibliothèque | Version | Rôle |
 |---|---|---|
-| Expo | ~54.0.33 | Build toolchain & native modules |
-| React | 19.1.0 | UI framework |
-| React Native | 0.81.5 | Mobile rendering |
-| @react-navigation/native-stack | ^7.14.11 | Stack navigation between screens |
-| onnxruntime-react-native | ^1.24.3 | On-device ONNX inference (queen detection) |
-| expo-camera | ~17.0.10 | Live camera frames for real-time detection |
-| expo-image-picker | ~17.0.10 | Gallery image selection |
-| expo-speech-recognition | ^3.1.3 | Voice-to-form transcription |
-| expo-speech | ~14.0.8 | Text-to-speech feedback |
-| expo-location | ~19.0.8 | GPS coordinates for apiary forms |
-| expo-maps | ~0.12.10 | Interactive map with hive markers |
-| expo-secure-store | ~15.0.8 | Secure JWT token storage |
-| react-native-svg | 15.12.1 | SVG sparklines & bar charts |
-| @expo-google-fonts/dm-sans | ^0.4.2 | DM Sans typography |
-| @react-native-async-storage/async-storage | 2.2.0 | Lightweight local persistence |
-| @react-native-community/datetimepicker | 8.4.4 | Date/time picker for forms |
+| Expo | ~54.0.33 | Outillage de build & modules natifs |
+| React | 19.1.0 | Framework UI |
+| React Native | 0.81.5 | Rendu mobile |
+| @react-navigation/native-stack | ^7.14.11 | Navigation entre écrans |
+| onnxruntime-react-native | ^1.24.3 | Inférence ONNX embarquée (détection reine) |
+| expo-camera | ~17.0.10 | Capture de frames caméra en temps réel |
+| expo-image-picker | ~17.0.10 | Sélection de photos depuis la galerie |
+| expo-speech-recognition | ^3.1.3 | Transcription vocale dans les formulaires |
+| expo-speech | ~14.0.8 | Synthèse vocale (retour audio) |
+| expo-location | ~19.0.8 | Coordonnées GPS pour les formulaires rucher |
+| expo-maps | ~0.12.10 | Carte interactive avec marqueurs de ruches |
+| expo-secure-store | ~15.0.8 | Stockage sécurisé du token JWT |
+| react-native-svg | 15.12.1 | Sparklines & graphiques en barres SVG |
+| @expo-google-fonts/dm-sans | ^0.4.2 | Typographie DM Sans |
+| @react-native-async-storage/async-storage | 2.2.0 | Persistance locale légère |
+| @react-native-community/datetimepicker | 8.4.4 | Sélecteur de date/heure pour les formulaires |
 
 ---
 
-## Project Structure
+## Structure du projet
 
 ```
 BeeHiveApp/
-├── App.js                        # Entry point — boot flow, auth, navigation
+├── App.js                        # Point d'entrée — démarrage, auth, navigation
 ├── index.js                      # Expo registerRootComponent
-├── app.config.js                 # Expo dynamic config (plugins, icons, permissions)
-├── eas.json                      # EAS Build profiles (development, preview, production)
+├── app.config.js                 # Config Expo dynamique (plugins, icônes, permissions)
+├── eas.json                      # Profils de build EAS (development, preview, production)
 ├── screens/
-│   ├── LoginScreen.js            # Auth screen (JWT login)
-│   ├── RucherListScreen.js       # Home — list of all apiaries
-│   ├── RucherFormScreen.js       # Create / edit apiary
-│   ├── RucherDetailScreen.js     # Apiary detail with hive list + weather
-│   ├── RuchesOverview.js         # Single hive live dashboard
-│   ├── VueGlobale.js             # Historical charts & intervention timeline
-│   ├── InterventionScreen.js     # Log and view inspections
-│   ├── ApiculteurListScreen.js   # Manage beekeepers (admin)
-│   ├── DetectionScreen.js        # On-device YOLO11 queen detection (live camera)
-│   └── FrameAnalysisScreen.js    # Per-frame photo analysis (upload or capture)
+│   ├── LoginScreen.js            # Écran d'authentification (login JWT)
+│   ├── RucherListScreen.js       # Accueil — liste de tous les ruchers
+│   ├── RucherFormScreen.js       # Créer / modifier un rucher
+│   ├── RucherDetailScreen.js     # Détail rucher avec liste de ruches + météo
+│   ├── RuchesOverview.js         # Tableau de bord live d'une ruche
+│   ├── VueGlobale.js             # Graphiques historiques & timeline d'interventions
+│   ├── InterventionScreen.js     # Journal et saisie d'inspections
+│   ├── ApiculteurListScreen.js   # Gestion des apiculteurs (admin)
+│   ├── DetectionScreen.js        # Détection YOLO11 reine embarquée (caméra live)
+│   └── FrameAnalysisScreen.js    # Analyse photo cadre (upload ou capture)
 ├── components/
 │   ├── ActionCard.js
-│   ├── ApiaryMap.js              # Web fallback map
-│   ├── ApiaryMap.native.js       # Native expo-maps (iOS/Android)
-│   ├── ConnectionStatusBanner.js # Global SSE status banner
+│   ├── ApiaryMap.js              # Carte de repli (web)
+│   ├── ApiaryMap.native.js       # Carte native expo-maps (iOS/Android)
+│   ├── ConnectionStatusBanner.js # Bannière de statut connexion SSE
 │   ├── DataRow.js
 │   ├── InspectionGrid.js
-│   ├── InterventionFormModal.js  # Voice + form modal for interventions
+│   ├── InterventionFormModal.js  # Modal d'inspection avec saisie vocale
 │   ├── InterventionsView.js
 │   ├── MetricTile.js
 │   ├── MiniBarChart.js
@@ -106,288 +106,288 @@ BeeHiveApp/
 │   ├── navigation/
 │   └── ui/
 ├── context/
-│   ├── HiveDataContext.js        # Global hive data store
-│   └── MqttContext.js            # SSE real-time stream provider (StreamProvider)
+│   ├── HiveDataContext.js        # Store global des données de ruches
+│   └── MqttContext.js            # Provider du flux SSE temps réel (StreamProvider)
 ├── src/
-│   ├── api.js                    # Centralized HTTP client (JWT, auto-logout)
-│   ├── theme.js                  # Design tokens (colors, typography, spacing)
-│   ├── transitions.js / .css     # Animated transition helpers
+│   ├── api.js                    # Client HTTP centralisé (JWT, auto-logout)
+│   ├── theme.js                  # Design tokens (couleurs, typo, espacements)
+│   ├── transitions.js / .css     # Helpers d'animations de transition
 │   ├── hooks/
 │   ├── services/
 │   └── utils/
-│       └── scaling.js            # s() responsive scaling helper
+│       └── scaling.js            # Fonction s() de mise à l'échelle responsive
 └── assets/
     ├── splash-icon.png
-    └── model.onnx                # ← Your YOLO11 model goes here
+    └── model.onnx                # ← Votre modèle YOLO11 à placer ici
 ```
 
 ---
 
-## App Entry & Boot Flow
+## Point d'entrée & Flux de démarrage
 
-`App.js` runs a **three-stage boot sequence** before the main navigator is shown.
+`App.js` exécute une **séquence de démarrage en 3 étapes** avant d'afficher le navigateur principal.
 
-### Stage 1 — JWT token check
-On mount, the app reads the stored JWT from `expo-secure-store`. If found, `isAuthenticated` is immediately set to `true` and stages 2–3 are skipped. An `ActivityIndicator` is shown during this async check.
+### Étape 1 — Vérification du token JWT
+Au montage, l'application lit le JWT stocké dans `expo-secure-store`. S'il est présent, `isAuthenticated` passe directement à `true` et les étapes 2 et 3 sont ignorées. Un `ActivityIndicator` s'affiche pendant ce contrôle asynchrone.
 
-A global `setOnUnauthorized()` callback is registered: any `401` API response at any point in the app will automatically flip `isAuthenticated` to `false` and return the user to the login screen.
+Un callback global `setOnUnauthorized()` est enregistré : toute réponse API `401` remettra automatiquement `isAuthenticated` à `false` et renverra l'utilisateur vers l'écran de connexion.
 
-### Stage 2 — Server picker
-If no valid session exists, the user sees a **network selector screen** with two pre-configured options rendered as tappable cards:
-- **Réseau Campus** — private LAN IP (on-site at the apiary or ESIEA campus)
-- **IP Publique** — the VM's public IP for remote access
+### Étape 2 — Sélecteur de serveur
+Si aucune session valide n'existe, l'utilisateur voit un **écran de sélection réseau** avec deux options préconfigurées sous forme de cartes :
+- **Réseau Campus** — IP privée LAN (sur site au rucher ou au campus ESIEA)
+- **IP Publique** — IP publique de la VM pour l'accès distant
 
-The selected IP is stored globally via `setServerIP()` from `src/api.js`. All subsequent API calls use this base URL dynamically, which means no rebuild is needed when switching networks.
+L'IP sélectionnée est stockée globalement via `setServerIP()` depuis `src/api.js`. Tous les appels API suivants utilisent cette URL de base dynamiquement — **aucun rebuild n'est nécessaire** pour changer de réseau.
 
-### Stage 3 — Login
-`LoginScreen` handles email + password authentication against `POST /api/auth/login`. On success the JWT is saved to `expo-secure-store` and `isAuthenticated` flips to `true`.
+### Étape 3 — Connexion
+`LoginScreen` gère l'authentification email + mot de passe via `POST /api/auth/login`. En cas de succès, le JWT est sauvegardé dans `expo-secure-store` et `isAuthenticated` passe à `true`.
 
-### Main navigator
-Once authenticated, the full app tree mounts:
+### Navigateur principal
+Une fois authentifié, l'arbre complet de l'application est monté :
 
 ```
 SafeAreaProvider
-  └── ErrorBoundary           ← catches JS crashes → styled crash screen
-        └── StreamProvider    ← manages SSE /api/stream/batches connection
+  └── ErrorBoundary           ← capture les crashs JS → écran de crash stylisé
+        └── StreamProvider    ← gère la connexion SSE /api/stream/batches
               ├── ConnectionStatusBanner
               └── HiveDataProvider
                     └── NavigationContainer
-                          └── Stack.Navigator  (9 screens, no animation by default)
+                          └── Stack.Navigator  (9 écrans, sans animation par défaut)
 ```
 
-The `DetectionScreen` and `FrameAnalysisScreen` use `slide_from_bottom` animation to feel like modals.
+`DetectionScreen` et `FrameAnalysisScreen` utilisent l'animation `slide_from_bottom` pour se comporter comme des modals.
 
 ---
 
-## Screens
+## Écrans
 
 ### LoginScreen
 `screens/LoginScreen.js`
 
-Handles user authentication with a clean, branded BeeSafe UI.
+Gère l'authentification avec une interface BeeSafe sur-mesure.
 
-- Email + password inputs with inline validation
-- JWT token stored via `expo-secure-store` on success
-- "Back to server picker" button to switch network endpoints
-- Keyboard-aware layout — content stays visible when the soft keyboard appears
+- Champs email + mot de passe avec validation inline
+- Token JWT sauvegardé via `expo-secure-store` en cas de succès
+- Bouton « Retour au sélecteur » pour changer de réseau
+- Mise en page adaptive au clavier logiciel
 
 ---
 
 ### RucherListScreen
 `screens/RucherListScreen.js`
 
-**Home screen** after login. Lists all apiaries (ruchers).
+**Écran d'accueil** après connexion. Liste tous les ruchers.
 
-- Pull-to-refresh via live `GET /api/ruchers` polling
-- Each card shows: name, location address, hive count, and last updated
-- Swipe-to-delete with a confirmation dialog before `DELETE /api/ruchers/:id`
-- Floating Action Button (FAB) opens `RucherFormScreen` in create mode
-- Header button navigates to `ApiculteurListScreen`
-- Tap any apiary card → `RucherDetailScreen`
+- Pull-to-refresh via `GET /api/ruchers`
+- Chaque carte affiche : nom, adresse, nombre de ruches, dernière mise à jour
+- Glisser pour supprimer avec confirmation avant `DELETE /api/ruchers/:id`
+- Bouton flottant (FAB) pour créer un rucher via `RucherFormScreen`
+- Bouton en-tête pour accéder à `ApiculteurListScreen`
+- Appui sur une carte → `RucherDetailScreen`
 
 ---
 
 ### RucherFormScreen
 `screens/RucherFormScreen.js`
 
-Create or edit an apiary.
+Créer ou modifier un rucher.
 
-- Text fields: name, notes, location address
-- **GPS auto-fill**: tapping the GPS button calls `expo-location` and reverse-geocodes the coordinates
-- Date picker (`@react-native-community/datetimepicker`) for the founding date
-- Apiary type selector (amateur, professionnel, etc.)
-- Inline map preview of the GPS pin via `expo-maps`
-- Supports both **create** (`POST /api/ruchers`) and **edit** (`PATCH /api/ruchers/:id`) modes
+- Champs texte : nom, notes, adresse
+- **Auto-complétion GPS** : appuyer sur le bouton GPS appelle `expo-location` et géocode les coordonnées en adresse
+- Sélecteur de date (`@react-native-community/datetimepicker`) pour la date de création
+- Sélecteur de type de rucher (amateur, professionnel…)
+- Aperçu carte inline de l'épingle GPS via `expo-maps`
+- Supporte les modes **création** (`POST /api/ruchers`) et **édition** (`PUT /api/ruchers/:id`)
 
 ---
 
 ### RucherDetailScreen
 `screens/RucherDetailScreen.js`
 
-Detail view for a single apiary.
+Vue détaillée d'un seul rucher.
 
-- Lists all hives with per-hive sensor summaries (temperature, humidity, weight)
-- ML prediction badge per hive (Normal / Reine manquante / Essaimage…)
-- Alert level indicators: `normal` → `watch` → `warning` → `critical` (computed server-side)
-- **Weather widget** at the top: fetches forecast from `GET /api/weather/forecast` using the apiary GPS
-- **Interactive map** (`ApiaryMap.native.js`) shows all hive markers
-- FAB to create a new hive via `RucheFormModal`
+- Liste toutes les ruches avec résumé capteur par ruche (température, humidité, poids)
+- Badge prédiction ML par ruche (Normal / Reine manquante / Essaimage…)
+- Indicateurs de niveau d'alerte : `normal` → `watch` → `warning` → `critical` (calculés côté serveur)
+- **Widget météo** en haut : récupère les prévisions depuis `GET /api/weather/forecast` avec le GPS du rucher
+- **Carte interactive** (`ApiaryMap.native.js`) affiche les marqueurs de toutes les ruches
+- FAB pour créer une ruche via `RucheFormModal`
 
 ---
 
 ### RuchesOverview
 `screens/RuchesOverview.js`
 
-Live dashboard for a single hive.
+Tableau de bord live d'une ruche individuelle.
 
-- **Real-time updates via SSE**: metrics update within ~1 second of a new ESP32 batch arriving, without any user-initiated refresh
-- Sensor metric tiles: temperature (°C), humidity (%), weight (kg) with trend arrows
-- **Sparkline charts** per metric showing the last 100 measurements
-- LoRa radio health: RSSI (dBm) and SNR with color-coded thresholds
-- ML prediction panel showing the latest hive state with timestamp
-- `ProductionCard`: estimated honey production from weight delta over time
-- `QueenCard`: queen present / missing / unverified, with quick-launch button to `DetectionScreen`
-- Navigation to `FrameAnalysisScreen` for photo-based frame analysis
-- Navigation to `InterventionScreen` to log or browse inspections
+- **Mises à jour en temps réel via SSE** : les métriques se rafraîchissent en moins d'une seconde après l'arrivée d'un batch ESP32, sans action de l'utilisateur
+- Tuiles de métriques capteurs : température (°C), humidité (%), poids (kg) avec flèches de tendance
+- **Graphiques Sparkline** par métrique sur les 100 dernières mesures
+- Santé radio LoRa : RSSI (dBm) et SNR avec seuils colorés
+- Panneau de prédiction ML avec l'état actuel de la colonie et horodatage
+- `ProductionCard` : estimation de la production de miel par delta de poids
+- `QueenCard` : présence / absence / non vérifiée, avec lancement rapide vers `DetectionScreen`
+- Navigation vers `FrameAnalysisScreen` pour l'analyse photo de cadres
+- Navigation vers `InterventionScreen` pour consulter ou saisir des inspections
 
 ---
 
 ### VueGlobale
 `screens/VueGlobale.js`
 
-Historical analysis dashboard for a hive.
+Dashboard d'analyse historique d'une ruche.
 
-- Time-range selector: 1 day, 1 week, 1 month, all time
-- Line charts per metric rendered via `react-native-svg`
-- Backend-side **time-bucketed aggregation**: `day` → raw points, `week` → 15 min avg, `month` → 1 hr avg, `all` → 6 hr avg
-- Toggle between temperature, humidity, weight, and prediction channels
-- Intervention timeline embedded in the same scrollable view
-- Three tabs: **Données** / **Interventions** / **Analyse**
+- Sélecteur de plage temporelle : 1 jour, 1 semaine, 1 mois, tout
+- Graphiques en courbe par métrique via `react-native-svg`
+- **Agrégation par tranches de temps côté backend** : `day` → points bruts, `week` → moy. 15 min, `month` → moy. 1h, `all` → moy. 6h
+- Bascule entre canaux : température, humidité, poids, prédiction
+- Timeline d'interventions intégrée dans la même vue scrollable
+- Trois onglets : **Données** / **Interventions** / **Analyse**
 
 ---
 
 ### InterventionScreen
 `screens/InterventionScreen.js`
 
-View and log hive inspections.
+Consultation et saisie des inspections de ruche.
 
-- Chronological list of all interventions with type badges and notes
-- `InterventionFormModal` to log a new inspection:
-  - Inspection type dropdown (visite de contrôle, traitement, récolte…)
-  - Free-text notes field
-  - **Voice input**: tap microphone → `expo-speech-recognition` transcribes speech directly into the notes field, hands-free
-  - Date/time picker
-  - Photo attachment via `expo-image-picker`
-- Swipe-to-delete with confirmation
-- All data saved via `POST /api/interventions`
+- Liste chronologique de toutes les interventions avec badges de type et notes
+- `InterventionFormModal` pour enregistrer une nouvelle inspection :
+  - Menu déroulant de type d'inspection (visite de contrôle, traitement, récolte…)
+  - Champ de notes libre
+  - **Saisie vocale** : appui sur le micro → `expo-speech-recognition` transcrit la parole directement dans le champ de notes, mains libres
+  - Sélecteur de date/heure
+  - Ajout de photo via `expo-image-picker`
+- Glisser pour supprimer avec confirmation
+- Données sauvegardées via `POST /api/interventions`
 
 ---
 
 ### ApiculteurListScreen
 `screens/ApiculteurListScreen.js`
 
-Admin screen for managing beekeepers on the platform.
+Écran d'administration pour la gestion des apiculteurs.
 
-- Lists all registered apiculteurs (name, email, rucher count)
-- Create new apiculteur with name + email form
-- Edit and delete existing profiles
-- Assign apiculteurs to specific apiaries
+- Liste tous les apiculteurs enregistrés (nom, email, nombre de ruchers)
+- Créer un nouvel apiculteur avec formulaire nom + email
+- Modifier et supprimer des profils existants
+- Assigner des apiculteurs à des ruchers spécifiques
 
 ---
 
 ### DetectionScreen
-`screens/DetectionScreen.js` — **39 KB · The technical crown jewel**
+`screens/DetectionScreen.js` — **39 Ko · Pièce maîtresse technique**
 
-On-device **queen bee detection** using a YOLO11 ONNX model running via `onnxruntime-react-native`. The entire inference pipeline runs on-device — no image leaves the phone.
+Détection **embarquée de reine** via un modèle YOLO11 ONNX exécuté par `onnxruntime-react-native`. Le pipeline d'inférence complet tourne sur l'appareil — aucune image ne quitte le téléphone.
 
-**Three detection modes** (glassmorphic segmented control at the top):
+**Trois modes de détection** (contrôle segmenté glassmorphique en haut de l'écran) :
 
-#### Mode 1 — Reine & Bourdons (Queen & Drones)
-- Live camera feed captures frames every 50 ms
-- JPEG → base64 → Float32 NCHW tensor pipeline
-- ONNX inference on CPU (8 threads, sequential execution)
-- Custom post-processing:
-  - Per-class confidence thresholds (queen: 0.25, drone: 0.40)
-  - Greedy Non-Maximum Suppression (IOU threshold: 0.45)
-  - Whole-frame filter: discard boxes covering >90% of frame width/height
-  - **Top-1 queen constraint**: only the single highest-confidence queen box is kept per frame
-- **k-of-N temporal voting** (K=4 out of N=7 frames): queen is marked "confirmed" only after stable detection across multiple frames — prevents false positives from single-frame noise
-- Bounding boxes overlaid on the live camera preview with color-coded labels (green = drone, pink = queen) and confidence %
-- Live FPS counter with a pulsing REC indicator
-- Summary card at the bottom: class counts and queen confirmed status
+#### Mode 1 — Reine & Bourdons
+- Flux caméra live capturant des frames toutes les 50 ms
+- Pipeline : JPEG → base64 → tenseur Float32 NCHW
+- Inférence ONNX sur CPU (8 threads, exécution séquentielle)
+- Post-traitement sur mesure :
+  - Seuils de confiance par classe (reine : 0.25, bourdon : 0.40)
+  - Suppression non-maximale (NMS) gloutonne (seuil IoU : 0.45)
+  - Filtre sur le cadre entier : supprime les boîtes couvrant >90% de la largeur/hauteur
+  - **Contrainte Top-1 reine** : une seule boîte reine (la plus confiante) conservée par frame
+- **Vote temporel k-sur-N** (K=4 sur N=7 frames) : la reine est « confirmée » seulement après détection stable sur plusieurs frames — élimine les faux positifs ponctuels
+- Boîtes englobantes superposées sur la prévisualisation caméra avec étiquettes colorées (vert = bourdon, rose = reine) et pourcentage de confiance
+- Compteur FPS live avec indicateur REC clignotant
+- Carte récapitulative en bas : comptages par classe et statut reine confirmée
 
-#### Mode 2 — Localisation (Queen Grid Localization)
-- Overlays a **3×3 grid** (columns A/B/C, rows 1/2/3) on the full camera view
-- When the queen is temporally confirmed, the grid highlights the active sector and shows a human-readable position (e.g., "La reine est en zone centrale, milieu — secteur B2")
-- Useful during a manual frame inspection to record the queen's position
+#### Mode 2 — Localisation (Grille de localisation de la reine)
+- Superpose une **grille 3×3** (colonnes A/B/C, rangées 1/2/3) sur le flux caméra
+- Quand la reine est confirmée temporellement, la grille surligne le secteur actif et affiche la position en langage naturel (ex. : « La reine est en zone centrale, milieu — secteur B2 »)
+- Pratique pendant une inspection de cadre pour noter la position de la reine
 
-#### Mode 3 — Analyse Cadre (Frame Analysis)
-- Draws corner bracket guides to align the phone with a hive frame
-- Only counts detections inside the bracketed area
-- Real-time statistics panel:
-  - Drone count (visible bees on the frame)
-  - Estimated density: Faible / Moyenne / Forte
-  - Frame occupancy % with a progress bar
-  - Estimated composition breakdown: Couvain / Miel / Cellules vides
+#### Mode 3 — Analyse Cadre
+- Affiche des guides d'angle pour aligner le téléphone face à un cadre
+- Ne comptabilise que les détections à l'intérieur de la zone encadrée
+- Panneau de statistiques temps réel :
+  - Nombre de bourdons (abeilles visibles sur le cadre)
+  - Densité estimée : Faible / Moyenne / Forte
+  - Taux d'occupation du cadre en % avec barre de progression
+  - Estimation de composition : Couvain / Miel / Cellules vides
 
-**Key technical details:**
-- Model input: `[1, 3, 1280, 1280]` NCHW float32
-- Handles both `[4+C, N]` and `[N, 4+C]` output layouts automatically
-- Model file must be placed at `assets/model.onnx`
-- Class names at the top of the file — easy to update for new training runs
+**Détails techniques clés :**
+- Entrée modèle : `[1, 3, 1280, 1280]` float32 NCHW
+- Gère automatiquement les sorties `[4+C, N]` et `[N, 4+C]`
+- Fichier modèle à placer dans `assets/model.onnx`
+- Noms de classes modifiables en haut du fichier — facilement mis à jour après réentraînement
 
 ---
 
 ### FrameAnalysisScreen
-`screens/FrameAnalysisScreen.js` — **56 KB · Largest screen**
+`screens/FrameAnalysisScreen.js` — **56 Ko · Écran le plus volumineux**
 
-Advanced per-frame photo analysis, complementary to the live detection screen.
+Analyse photo avancée de cadres, complémentaire à la détection live.
 
-- Upload a photo from the gallery or capture a new one with the camera
-- Sends the image to the backend for server-side analysis
-- Displays the annotated result image with bounding boxes
-- Frame-level statistics: queen confidence, brood coverage, density
-- History of past frame analyses per hive, stored in MongoDB
-- Swipe gallery of past results
-- Tabbed layout: **Analyse** / **Historique** / **Statistiques**
+- Uploader une photo depuis la galerie ou capturer avec la caméra
+- Envoie l'image au backend pour analyse côté serveur
+- Affiche l'image résultat annotée avec les boîtes de détection
+- Statistiques par cadre : confiance reine, taux de couvain, densité
+- Historique des analyses passées par ruche, stocké dans MongoDB
+- Galerie scrollable des résultats antérieurs
+- Mise en page à onglets : **Analyse** / **Historique** / **Statistiques**
 
 ---
 
-## Components
+## Composants
 
-| Component | Description |
+| Composant | Description |
 |---|---|
-| `ActionCard.js` | Tappable card with icon, title, and subtitle — used for navigation actions |
-| `ApiaryMap.js` | Web fallback map placeholder |
-| `ApiaryMap.native.js` | Native `expo-maps` map with GPS hive markers. Platform resolved automatically by Metro. |
-| `ConnectionStatusBanner.js` | Global top banner reading SSE connection state from `StreamContext` (connected · reconnecting · offline) |
-| `DataRow.js` | Label–value row for data display tables |
-| `InspectionGrid.js` | Checklist grid (brood, queen seen, disease signs, etc.) used inside interventions |
-| `InterventionFormModal.js` | Full-featured intervention logging modal — voice input, photo, date picker, type selector |
-| `InterventionsView.js` | Scrollable timeline of all interventions for a hive |
-| `MetricTile.js` | KPI tile: icon, value, unit, and optional trend arrow (▲▼) |
-| `MiniBarChart.js` | Compact SVG bar chart for weight history visualization |
-| `ProductionCard.js` | Honey production estimate from weight delta over a configurable time window |
-| `QueenCard.js` | Queen status card: present / missing / unverified with last detection date and quick-launch to DetectionScreen |
-| `RucheFormModal.js` | Create/edit hive modal with nodeId assignment, hive type, and queen status |
-| `SectionCard.js` | Styled section container with title, separator, and themed border |
-| `SensorCard.js` | Combined sensor metric card (temperature + humidity + weight in one card) |
-| `SideNav.js` | Slide-in side navigation drawer |
-| `Sparkline.js` | SVG sparkline chart with min/max highlighting and responsive scaling |
-| `StatusPill.js` | Colored pill badge: Normal (green) / Watch (yellow) / Warning (orange) / Critical (red) |
-| `ViewTransition.js` | Animated `Animated.View` wrapper for smooth component mount/unmount |
-| `WeatherCard.js` | Weather widget proxied through `GET /api/weather/forecast` — shows temperature, rain, wind for apiary GPS coordinates |
+| `ActionCard.js` | Carte cliquable avec icône, titre et sous-titre — utilisée pour les actions de navigation |
+| `ApiaryMap.js` | Carte de repli pour le web |
+| `ApiaryMap.native.js` | Carte native `expo-maps` avec marqueurs GPS des ruches. Résolution automatique par Metro selon la plateforme. |
+| `ConnectionStatusBanner.js` | Bannière globale en haut de l'écran lisant l'état SSE depuis `StreamContext` (connecté · reconnexion · hors ligne) |
+| `DataRow.js` | Ligne étiquette–valeur pour les tableaux de données |
+| `InspectionGrid.js` | Grille de cases à cocher (couvain, reine vue, signes de maladie…) utilisée dans les interventions |
+| `InterventionFormModal.js` | Modal complet d'enregistrement d'inspection — saisie vocale, photo, sélecteur de date, type |
+| `InterventionsView.js` | Timeline scrollable de toutes les interventions d'une ruche |
+| `MetricTile.js` | Tuile KPI : icône, valeur, unité et flèche de tendance optionnelle (▲▼) |
+| `MiniBarChart.js` | Graphique en barres SVG compact pour la visualisation de l'historique du poids |
+| `ProductionCard.js` | Estimation de la production de miel par delta de poids sur une fenêtre temporelle configurable |
+| `QueenCard.js` | Carte d'état de la reine : présente / absente / non vérifiée avec date de dernière détection et raccourci vers DetectionScreen |
+| `RucheFormModal.js` | Modal de création/édition de ruche avec assignation nodeId, type de ruche et statut reine |
+| `SectionCard.js` | Conteneur de section stylisé avec titre, séparateur et bordure thématée |
+| `SensorCard.js` | Carte métrique capteur combinée (température + humidité + poids dans une seule carte) |
+| `SideNav.js` | Tiroir de navigation latérale déplaçable |
+| `Sparkline.js` | Graphique sparkline SVG avec mise en évidence min/max et échelle responsive |
+| `StatusPill.js` | Badge pill coloré : Normal (vert) / Watch (jaune) / Warning (orange) / Critical (rouge) |
+| `ViewTransition.js` | Wrapper `Animated.View` pour des transitions fluides de montage/démontage des composants |
+| `WeatherCard.js` | Widget météo proxifié via `GET /api/weather/forecast` — affiche température, pluie, vent pour les coordonnées GPS du rucher |
 
 ---
 
-## Context Providers
+## Contextes (Providers)
 
 ### HiveDataContext (`context/HiveDataContext.js`)
-Global store for the list of ruches. Screens subscribe to avoid duplicate API calls and share data between siblings.
+Store global de la liste des ruches. Les écrans s'y abonnent pour éviter les appels API dupliqués et partager les données entre composants frères.
 
 ---
 
 ### StreamProvider / MqttContext (`context/MqttContext.js`)
 
-This is the **real-time engine** of the app — one of its most technically sophisticated pieces.
+C'est le **moteur temps réel** de l'application — l'une de ses pièces les plus sophistiquées techniquement.
 
 #### Architecture
-Uses `expo/fetch` (SDK 52+ Hermes ReadableStream) to maintain a **single persistent SSE connection** to `GET /api/stream/batches`. Unlike WebSockets, SSE requires no external library and works through most proxies and firewalls.
+Utilise `expo/fetch` (SDK 52+ Hermes ReadableStream) pour maintenir une **connexion SSE persistante unique** vers `GET /api/stream/batches`. Contrairement aux WebSockets, SSE ne nécessite aucune bibliothèque externe et fonctionne à travers la plupart des proxies et pare-feux.
 
-#### Data flow
+#### Flux de données
 ```
-ESP32 → LoRa → Backend MQTT → MongoDB → batchEmitter → SSE /api/stream/batches → StreamProvider → setHiveData → Screens
+ESP32 → LoRa → MQTT Backend → MongoDB → batchEmitter → SSE /api/stream/batches → StreamProvider → setHiveData → Écrans
 ```
 
-#### Key behaviors
-- **Batch buffer + flush interval**: incoming SSE batches are pushed into a `batchQueue` ref and flushed into React state every 750 ms via `setInterval`. This prevents thrashing React re-renders when many batches arrive in a burst.
-- **DB seeding on startup**: on init, the provider fetches the last 50 batches per hive from `GET /api/batches?nodeId=&limit=50` and replays them into the state, so the app shows real history data immediately even before any live MQTT data arrives.
-- **Exponential backoff reconnect**: if the SSE connection drops, it retries with delays of 2 s → 4 s → 8 s → … → 30 s cap, up to 10 attempts. After 10 failures the status is set to `failed`.
-- **AppState lifecycle**: SSE is paused when the app goes to background and resumed when it comes to foreground — avoids unnecessary battery usage and stale connections.
-- **Auto-logout on 401**: if the stream returns a 401, the token is cleared and reconnection is halted.
-- **Prediction map**: numeric predictions from the MQTT payload (0–4) are decoded to readable strings: `Active`, `Missing Queen`, `Queen Hatching`, `Pre Swarm`, `Swarm`.
+#### Comportements clés
+- **Buffer + intervalle de flush** : les batches SSE entrants sont poussés dans un `batchQueue` ref et flushés dans l'état React toutes les 750 ms via `setInterval`. Évite les re-rendus React excessifs lors des rafales de données.
+- **Amorçage DB au démarrage** : au lancement, le provider récupère les 50 derniers batches par ruche depuis `GET /api/batches?nodeId=&limit=50` et les rejoue dans l'état, permettant d'afficher un historique réel immédiatement même avant l'arrivée de données MQTT live.
+- **Reconnexion avec backoff exponentiel** : si la connexion SSE tombe, elle retente avec des délais 2 s → 4 s → 8 s → … → 30 s max, jusqu'à 10 tentatives. Après 10 échecs le statut passe à `failed`.
+- **Cycle de vie AppState** : le flux SSE est mis en pause quand l'application passe en arrière-plan et repris au retour au premier plan — évite la consommation de batterie inutile.
+- **Auto-logout sur 401** : si le flux retourne un 401, le token est effacé et la reconnexion est interrompue.
+- **Mapping des prédictions** : les prédictions numériques du payload MQTT (0–4) sont décodées en chaînes lisibles : `Active`, `Missing Queen`, `Queen Hatching`, `Pre Swarm`, `Swarm`.
 
-#### Exposed values via `useHiveStream()`
+#### Valeurs exposées via `useHiveStream()`
 ```js
 const { hiveData, status, retryConnection } = useHiveStream();
 // hiveData: { [nodeId]: { temperature, humidity, weight, prediction, rssi, snr, lastUpdated } }
@@ -397,121 +397,121 @@ const { hiveData, status, retryConnection } = useHiveStream();
 
 ---
 
-## src/ Layer
+## Couche src/
 
 ### `src/api.js`
-Centralized HTTP client for all backend calls.
+Client HTTP centralisé pour tous les appels backend.
 
-- `setServerIP(ip)` — updates the dynamic `BASE_URL` at runtime (called from the boot screen)
-- `apiFetch(path, options)` — wraps `fetch` with auto `Authorization: Bearer <token>` header and intercepts `401`
-- `getToken()` / `clearToken()` — read/write JWT from `expo-secure-store`
-- `setOnUnauthorized(cb)` — registers the global auto-logout callback
-- `IP_OPTIONS` — two hardcoded IPs (campus private + public VM) for the boot server picker
+- `setServerIP(ip)` — met à jour le `BASE_URL` dynamique à l'exécution (appelé depuis l'écran de démarrage)
+- `apiFetch(path, options)` — encapsule `fetch` avec le header `Authorization: Bearer <token>` automatique et intercepte les `401`
+- `getToken()` / `clearToken()` — lecture/écriture du JWT depuis `expo-secure-store`
+- `setOnUnauthorized(cb)` — enregistre le callback global d'auto-logout
+- `IP_OPTIONS` — deux IP codées en dur (campus privé + VM publique) pour le sélecteur de réseau au démarrage
 
 ### `src/theme.js`
-Design token system used across all screens and components:
-- `Colors.primary` → `#00FF88` (BeeSafe signature green)
-- `Colors.error` → red for alerts and stop buttons
-- Full surface / background / text color hierarchy
-- `FontFamily.bold` / `FontFamily.body` using DM Sans
-- `Spacing` (sm, md, lg, xl) and `Radius` (sm, md, lg, full) constants
+Système de design tokens utilisé sur tous les écrans et composants :
+- `Colors.primary` → `#00FF88` (vert signature BeeSafe)
+- `Colors.error` → rouge pour les alertes et boutons d'arrêt
+- Hiérarchie complète surface / fond / texte
+- `FontFamily.bold` / `FontFamily.body` avec DM Sans
+- Constantes `Spacing` (sm, md, lg, xl) et `Radius` (sm, md, lg, full)
 
 ### `src/utils/scaling.js`
-`s(size)` — scales numeric pixel values relative to a 390 px design base width. Ensures consistent layout from iPhone SE to iPad without manual breakpoints.
+`s(size)` — met à l'échelle les valeurs pixel par rapport à une base de design à 390 px. Garantit une mise en page cohérente de l'iPhone SE à l'iPad sans breakpoints manuels.
 
 ### `src/transitions.js` + `transitions.css`
-Animated transition helpers for screen and component mount/unmount using the React Native `Animated` API. The `.css` file applies on web (via `expo start --web`).
+Helpers d'animation pour le montage/démontage des écrans et composants via l'API `Animated` de React Native. Le fichier `.css` s'applique sur le web (via `expo start --web`).
 
 ---
 
-## Key Unique Features
+## Fonctionnalités clés & originalités
 
-### 1 · On-device ONNX Inference
-The YOLO11 queen bee detection model runs **entirely on the phone** via `onnxruntime-react-native`. No image is ever sent to a server. The full pipeline (JPEG capture → float32 tensor → inference → NMS → overlay) runs in ~50 ms on a mid-range Android device. The model accepts `[1, 3, 1280, 1280]` NCHW input and handles both transposed and row-major output layouts automatically.
+### 1 · Inférence ONNX embarquée
+Le modèle de détection de reine YOLO11 tourne **entièrement sur le téléphone** via `onnxruntime-react-native`. Aucune image n'est jamais envoyée à un serveur. Le pipeline complet (capture JPEG → tenseur float32 → inférence → NMS → superposition) s'exécute en ~50 ms sur un appareil Android milieu de gamme. Le modèle accepte une entrée `[1, 3, 1280, 1280]` NCHW et gère automatiquement les deux orientations de sortie.
 
-### 2 · SSE Real-Time Stream with Backoff
-Instead of WebSockets or polling, the app uses a single persistent HTTP SSE connection powered by `expo/fetch`'s true `ReadableStream` on Hermes. The backend pushes `new_batch` events the instant MQTT data lands in MongoDB, giving **sub-second UI updates** on the phone after the ESP32 transmits over LoRa.
+### 2 · Flux SSE temps réel avec backoff
+Plutôt que des WebSockets ou du polling, l'application utilise une connexion HTTP SSE persistante alimentée par `expo/fetch` et son vrai `ReadableStream` sur Hermes. Le backend pousse les événements `new_batch` dès que les données MQTT atterrissent dans MongoDB, donnant des **mises à jour UI en moins d'une seconde** sur le téléphone après la transmission ESP32 via LoRa.
 
-### 3 · k-of-N Temporal Voting for Queen Confirmation
-To eliminate single-frame false positives during detection, the app maintains a rolling array of the last 7 inference results. The queen is marked "confirmed" only if she was detected in at least 4 of those 7 frames. This prevents flickering and gives stable, trustworthy queen presence indicators.
+### 3 · Vote temporel k-sur-N pour la confirmation de reine
+Pour éliminer les faux positifs ponctuels lors de la détection, l'application maintient un tableau glissant des 7 derniers résultats d'inférence. La reine n'est marquée « confirmée » que si elle a été détectée dans au moins 4 de ces 7 frames. Cela évite le clignotement et donne des indicateurs de présence de reine stables et fiables.
 
-### 4 · Voice-to-Form Intervention Logging
-Beekeepers inspecting a hive in the field can tap a microphone button inside the `InterventionFormModal` and dictate their notes hands-free using `expo-speech-recognition`. Speech is transcribed in real time and appended directly into the notes field — no typing required with dirty gloves.
+### 4 · Saisie vocale pour les inspections
+Les apiculteurs inspectant une ruche sur le terrain peuvent appuyer sur un bouton micro dans le `InterventionFormModal` et dicter leurs notes mains libres via `expo-speech-recognition`. La transcription s'effectue en temps réel et s'insère directement dans le champ de notes — aucune frappe nécessaire avec des gants sales.
 
-### 5 · Dual-Network Boot Screen
-The app launches with a server selector that lets the user choose between the campus LAN and the public VM IP — **no rebuild required**. The base URL is set globally at runtime, making it trivial to switch deployment targets.
+### 5 · Écran de sélection de réseau au démarrage
+L'application se lance avec un sélecteur de serveur permettant de choisir entre le LAN du campus et l'IP publique de la VM — **aucun rebuild requis**. L'URL de base est définie globalement à l'exécution, ce qui facilite le changement de cible de déploiement.
 
-### 6 · Platform-Split Map Components
-`ApiaryMap.js` (web) and `ApiaryMap.native.js` (iOS/Android) are resolved automatically by Metro via React Native's platform-specific file convention. Native users get a full interactive `expo-maps` integration; web gets a graceful placeholder.
+### 6 · Composants de carte dédiés par plateforme
+`ApiaryMap.js` (web) et `ApiaryMap.native.js` (iOS/Android) sont résolus automatiquement par Metro via la convention de fichiers spécifiques à la plateforme de React Native. Les utilisateurs natifs bénéficient d'une intégration `expo-maps` interactive complète ; le web affiche un placeholder soigné.
 
-### 7 · Root Error Boundary
-A `React.Component` `ErrorBoundary` wraps the entire app tree. Any unhandled JS exception renders a styled crash screen (dark background, gold title, monospace stack trace) instead of a blank white screen — critical for field debugging when you can't attach a debugger.
+### 7 · Error Boundary racine
+Un `ErrorBoundary` de classe `React.Component` enveloppe tout l'arbre de l'application. Toute exception JS non gérée affiche un écran de crash stylisé (fond sombre, titre doré, stack trace monospace) au lieu d'un écran blanc vide — essentiel pour le débogage terrain sans débogueur attaché.
 
-### 8 · Smart Alert Levels (Server-side)
-The backend computes a 4-level alert (`normal / watch / warning / critical`) for each hive using real-time sensor thresholds: temperature out of the 30–36 °C cluster range, humidity extremes, sudden temperature drop >2 °C in <60 min, and sudden weight drop >2 kg in <10 min (possible theft or swarm event). These alert reasons are surfaced in the app UI.
+### 8 · Niveaux d'alerte intelligents (côté serveur)
+Le backend calcule une alerte à 4 niveaux (`normal / watch / warning / critical`) pour chaque ruche à partir des seuils capteurs en temps réel : température hors de la plage 30–36°C, extrêmes d'humidité, chute de température >2°C en <60 min, chute de poids >2 kg en <10 min (vol ou essaimage possible). Ces raisons d'alerte sont surfacées dans l'UI de l'application.
 
 ---
 
-## Installation & Running
+## Installation & Lancement
 
-### Prerequisites
+### Prérequis
 - Node.js ≥ 18
-- Expo CLI: `npm install -g expo-cli`
-- Expo Go app on your phone **or** an Android/iOS simulator
+- Expo CLI : `npm install -g expo-cli`
+- Application Expo Go sur votre téléphone **ou** un simulateur Android/iOS
 
-### Steps
+### Étapes
 
 ```bash
-# 1. Clone the repo
+# 1. Cloner le dépôt
 git clone https://github.com/AmineBarh/beesafe.git
 cd beesafe/BeeHiveApp
 
-# 2. Install dependencies
+# 2. Installer les dépendances
 npm install
 
-# 3. Copy environment config
+# 3. Copier la configuration d'environnement
 cp .env.example .env
-# Edit .env and set your server IPs
+# Éditer .env et renseigner vos IPs de serveur
 
-# 4. Place your ONNX model (required for DetectionScreen)
-cp /path/to/your/model.onnx assets/model.onnx
+# 4. Placer votre modèle ONNX (requis pour DetectionScreen)
+cp /chemin/vers/votre/model.onnx assets/model.onnx
 
-# 5. Start Expo dev server
+# 5. Démarrer le serveur Expo
 npm start
-# → Scan QR with Expo Go, or press 'a' for Android / 'i' for iOS simulator
+# → Scanner le QR avec Expo Go, ou appuyer sur 'a' pour Android / 'i' pour simulateur iOS
 ```
 
 ---
 
-## Environment Variables
+## Variables d'environnement
 
-See `.env.example`:
+Voir `.env.example` :
 
 ```env
-EXPO_PUBLIC_API_IP_PRIVATE=192.168.x.x:3000   # Campus / local network IP
-EXPO_PUBLIC_API_IP_PUBLIC=your.vm.ip:3000      # Public VM IP (e.g. 51.x.x.x:3000)
+EXPO_PUBLIC_API_IP_PRIVATE=192.168.x.x:3000   # IP campus / réseau local
+EXPO_PUBLIC_API_IP_PUBLIC=votre.vm.ip:3000     # IP publique de la VM (ex. 51.x.x.x:3000)
 ```
 
-These are injected at build time via `app.config.js` using Expo's `extra` field and read in `src/api.js` via `Constants.expoConfig.extra`.
+Ces variables sont injectées au moment du build via `app.config.js` grâce au champ `extra` d'Expo et lues dans `src/api.js` via `Constants.expoConfig.extra`.
 
 ---
 
-## Build & Deployment (EAS)
+## Build & Déploiement (EAS)
 
-The app uses **Expo Application Services (EAS)** for cloud builds.
+L'application utilise **Expo Application Services (EAS)** pour les builds cloud.
 
 ```bash
-# Install EAS CLI
+# Installer EAS CLI
 npm install -g eas-cli
 
-# Development build (with dev client — supports expo-camera, ONNX, etc.)
+# Build de développement (avec dev client — supporte expo-camera, ONNX, etc.)
 eas build --profile development --platform android
 
-# Preview APK (shareable .apk for testing)
+# APK de prévisualisation (APK partageable pour les tests)
 eas build --profile preview --platform android
 
-# Production build (.aab for Play Store)
+# Build de production (.aab pour le Play Store)
 eas build --profile production --platform android
 ```
 
-Build profiles are defined in `eas.json`. The `.easignore` file excludes scratch files, dev artifacts, and crash logs from the EAS upload context to minimize build size.
+Les profils de build sont définis dans `eas.json`. Le fichier `.easignore` exclut les fichiers de travail, artefacts de développement et journaux de crash du contexte d'upload EAS pour minimiser la taille du build.
