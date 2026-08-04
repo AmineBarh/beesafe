@@ -19,12 +19,6 @@ module.exports = {
     android: {
       package: "com.beesafe.app",
       versionCode: 2,
-      config: {
-        googleMaps: {
-          // Loaded from environment variable, fallback to undefined
-          apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_KEY
-        }
-      },
       adaptiveIcon: {
         foregroundImage: "./assets/adaptive-icon.png",
         backgroundColor: "#ffffff"
@@ -50,8 +44,26 @@ module.exports = {
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-maps",
-      "expo-speech-recognition",
+      "@maplibre/maplibre-react-native",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Autorisez BeeSafe à utiliser l'appareil photo pour scanner les cadres de ruche."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Autorisez BeeSafe à accéder à vos photos pour sélectionner des images de cadres de ruche."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "speechRecognitionPermission": "Autorisez BeeSafe à utiliser la reconnaissance vocale pour enregistrer des notes audio.",
+          "microphonePermission": "Autorisez BeeSafe à accéder au microphone pour la reconnaissance vocale."
+        }
+      ],
       "onnxruntime-react-native",
       [
         "expo-build-properties",

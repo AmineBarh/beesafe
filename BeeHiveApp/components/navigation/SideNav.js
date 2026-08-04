@@ -1,151 +1,340 @@
 import React from 'react';
-import { View, TouchableOpacity, Text, StyleSheet, Dimensions } from 'react-native';
+import {
+  View,
+  TouchableOpacity,
+  Text,
+  StyleSheet,
+  ImageBackground,
+  Platform,
+  Dimensions,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors } from '../../src/theme';
-
+import Svg, { Defs, LinearGradient, Stop, Rect, RadialGradient } from 'react-native-svg';
+import { Colors, FontFamily } from '../../src/theme';
 import { s } from '../../src/utils/scaling';
 
-const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
+// Panel-local scaler — YOUR screen is the design reference.
+// On screens ≥ 1024 px (your device): sp(v) = v exactly, no scaling up.
+// On smaller screens (phones / small tablets): scales down proportionally.
+const { width: SCREEN_W } = Dimensions.get('window');
+const BASE_DESIGN_W = 1024; // your reference screen width
+const sp = (v) => Math.round(v * Math.min(SCREEN_W / BASE_DESIGN_W, 1));
 
-export default function SideNav({ activeTab, onTabChange, onPickImage }) {
-  // Responsive sizing logic
-  // Since SideNav is in a 40% width container, we calculate base sizes relative to that
-  const containerWidth = SCREEN_W * 0.4;
-  const containerHeight = Math.max(0, SCREEN_H - s(64)); // subtracting topBar height approx
+// ── Design tokens ────────────────────────────────────────────────────────────
+const GRAD_TOP    = '#4a3a24';
+const GRAD_BOTTOM = '#241a10';
+const AMBER_RGBA  = '#ffb43c2e';
 
-  // Calculate circle size: ideally ~40% of container width, but capped for large tablets
-  const baseCircleSize = Math.max(0, Math.min(containerWidth * 0.45, containerHeight * 0.22));
-  const activeScale = 1.15;
+const TABS = [
+  { id: 'Vue globale',  shortLabel: 'Globale',   icon: 'grid-outline'      },
+  { id: 'Intervention', shortLabel: 'Interv.',   icon: 'clipboard-outline' },
+  { id: 'Détection',    shortLabel: 'Détection', icon: 'sparkles-outline'  },
+];
 
-  const handleTabPress = (tab) => {
-    if (tab === activeTab) return;
-    onTabChange?.(tab);
-  };
+// ── Default gradient panel (no user photo) ──────────────────────────────────
+function DefaultBackground({ children }) {
+  if (Platform.OS === 'web') {
+    return (
+      <View
+        style={[
+          styles.fullFill,
+          {
+            background: [
+              'radial-gradient(ellipse at 30% 30%, rgba(255,180,60,0.18), transparent 60%)',
+              'repeating-linear-gradient(45deg, rgba(255,255,255,0.02) 0 10px, transparent 10px 22px)',
+              'linear-gradient(160deg, #4a3a24 0%, #241a10 100%)',
+            ].join(', '),
+          },
+        ]}
+      >
+        {children}
+      </View>
+    );
+  }
 
-  const getCircleStyle = (tabName, positionStyle) => {
-    const isActive = activeTab === tabName;
-    const size = isActive ? baseCircleSize * activeScale : baseCircleSize;
-    
-    return [
-      styles.circleTab,
-      {
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-      },
-      positionStyle,
-      isActive && styles.circleTabActive,
-    ];
-  };
-
+  // Native: SVG gradient + layered amber radial + diagonal stripe texture
   return (
-    <View style={styles.leftZone}>
-      <TouchableOpacity
-        style={getCircleStyle('Vue globale', styles.tabTop)}
-        onPress={() => handleTabPress('Vue globale')}
-        activeOpacity={0.75}
+    <View style={styles.fullFill}>
+      {/* 1 — Base linear gradient via SVG */}
+      <Svg
+        style={StyleSheet.absoluteFill}
+        width="100%"
+        height="100%"
+        preserveAspectRatio="none"
       >
-        <Text style={[
-          styles.circleTabText, 
-          { fontSize: baseCircleSize * 0.12 },
-          activeTab === 'Vue globale' && styles.circleTabTextActive
-        ]}>
-          Vue globale
-        </Text>
-      </TouchableOpacity>
+        <Defs>
+          <LinearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor={GRAD_TOP}    stopOpacity="1" />
+            <Stop offset="1" stopColor={GRAD_BOTTOM} stopOpacity="1" />
+          </LinearGradient>
+          {/* Amber radial highlight at top-left */}
+          <RadialGradient id="amber" cx="30%" cy="30%" r="60%" fx="30%" fy="30%">
+            <Stop offset="0"   stopColor="#ffb43c" stopOpacity="0.18" />
+            <Stop offset="1"   stopColor="#ffb43c" stopOpacity="0"    />
+          </RadialGradient>
+        </Defs>
+        {/* Base gradient fill */}
+        <Rect width="100%" height="100%" fill="url(#bg)" />
+        {/* Amber bloom */}
+        <Rect width="100%" height="100%" fill="url(#amber)" />
+      </Svg>
 
-      <TouchableOpacity
-        style={getCircleStyle('Intervention', styles.tabMiddle)}
-        onPress={() => handleTabPress('Intervention')}
-        activeOpacity={0.75}
+      {/* 2 — Diagonal stripe texture (very faint) */}
+      <Svg
+        style={StyleSheet.absoluteFill}
+        width="100%"
+        height="100%"
       >
-        <Text style={[
-          styles.circleTabText, 
-          { fontSize: baseCircleSize * 0.12 },
-          activeTab === 'Intervention' && styles.circleTabTextActive
-        ]}>
-          Intervention
-        </Text>
-      </TouchableOpacity>
+        <Defs>
+          {/* 22px repeating diagonal stripe pattern */}
+        </Defs>
+        {/* Render 30+ diagonal stripe lines across the panel */}
+        {Array.from({ length: 32 }).map((_, i) => {
+          const step = 22; // 10px stripe + 12px gap
+          const offset = i * step - 300;
+          return (
+            <Rect
+              key={i}
+              x={offset}
+              y={-400}
+              width={10}
+              height={1600}
+              fill="rgba(255,255,255,0.02)"
+              transform="rotate(45, 0, 0)"
+            />
+          );
+        })}
+      </Svg>
 
-      <TouchableOpacity
-        style={getCircleStyle('Détection', styles.tabBottom)}
-        onPress={() => handleTabPress('Détection')}
-        activeOpacity={0.75}
-      >
-        <Text style={[
-          styles.circleTabText, 
-          { fontSize: baseCircleSize * 0.12 },
-          activeTab === 'Détection' && styles.circleTabTextActive
-        ]}>
-          Détection
-        </Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.changePhotoBtn} onPress={onPickImage} activeOpacity={0.7}>
-        <Ionicons name="camera-outline" size={s(18)} color="#fff" />
-        <Text style={styles.changePhotoText}>Changer photo</Text>
-      </TouchableOpacity>
+      {children}
     </View>
   );
 }
 
+// ── Photo background (user-uploaded image) ───────────────────────────────────
+function PhotoBackground({ uri, children }) {
+  return (
+    <ImageBackground
+      source={{ uri }}
+      style={styles.fullFill}
+      imageStyle={styles.imageStyle}
+      resizeMode="cover"
+    >
+      {/* Darken photo so tabs remain legible */}
+      <View style={styles.photoOverlay} />
+      {children}
+    </ImageBackground>
+  );
+}
+
+// ── Main component ────────────────────────────────────────────────────────────
+export default function SideNav({
+  activeTab,
+  onTabChange,
+  onPickImage,
+  backgroundImage,
+  statusText = 'Actif',
+}) {
+  const inner = (
+    <View style={styles.panelInner}>
+      {/* Vertical Tab Stack */}
+      <View style={styles.stack}>
+        {TABS.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <TouchableOpacity
+              key={tab.id}
+              style={[
+                styles.railTab,
+                isActive ? styles.railTabActive : styles.railTabInactive,
+              ]}
+              onPress={() => onTabChange?.(tab.id)}
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name={tab.icon}
+                size={isActive ? sp(56) : sp(44)}
+                color={isActive ? Colors.primary : '#ffffff'}
+              />
+              <Text
+                style={[
+                  styles.railTabLabel,
+                  isActive ? styles.railTabLabelActive : styles.railTabLabelInactive,
+                ]}
+                numberOfLines={1}
+              >
+                {tab.shortLabel}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {/* Footer */}
+      <View style={styles.footer}>
+        {/* Live Status Pill */}
+        <View style={styles.liveStatusPill}>
+          <Text style={styles.liveLabel}>EN DIRECT</Text>
+          <View style={styles.statusRight}>
+            <View style={styles.glowDot} />
+            <Text style={styles.statusText}>{statusText}</Text>
+          </View>
+        </View>
+
+        {/* Changer Photo Button */}
+        <TouchableOpacity
+          style={styles.changePhotoBtn}
+          onPress={onPickImage}
+          activeOpacity={0.75}
+        >
+          <Ionicons name="camera-outline" size={sp(18)} color="#ffffff" />
+          <Text style={styles.changePhotoText}>Changer photo</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  return (
+    <View style={styles.panelContainer}>
+      {backgroundImage ? (
+        <PhotoBackground uri={backgroundImage}>{inner}</PhotoBackground>
+      ) : (
+        <DefaultBackground>{inner}</DefaultBackground>
+      )}
+    </View>
+  );
+}
+
+// ── Styles ────────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  leftZone: {
-    flex: 1,
-    position: 'relative',
+  panelContainer: {
+    width: s(280),
+    height: '100%',
+    borderRadius: s(22),
+    overflow: 'hidden',
+    backgroundColor: GRAD_BOTTOM, // solid fallback during image load
+  },
+  fullFill: {
     width: '100%',
     height: '100%',
   },
-  circleTab: {
-    position: 'absolute',
-    backgroundColor: '#5050508c',
-    justifyContent: 'center',
+  imageStyle: {
+    borderRadius: s(22),
+  },
+  photoOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(20, 12, 5, 0.52)',
+  },
+  panelInner: {
+    flex: 1,
+    padding: sp(12),
+    position: 'relative',
+  },
+
+  // ── Tab Stack ───────────────────────────────────────────────────────────────
+  stack: {
+    flex: 1,
+    flexDirection: 'column',
+    gap: sp(8),
+    paddingBottom: sp(96),
+  },
+  railTab: {
+    flex: 1,
+    width: '100%',
+    flexDirection: 'column',
     alignItems: 'center',
-    padding: s(12),
+    justifyContent: 'center',
+    gap: sp(4),
+    paddingVertical: sp(8),
+    paddingHorizontal: sp(6),
+    borderRadius: sp(16),
   },
-  circleTabActive: {
-    backgroundColor: '#fffffff2',
-    borderWidth: s(3),
+  railTabInactive: {
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  railTabActive: {
+    backgroundColor: 'rgba(0, 255, 136, 0.14)',
+    borderWidth: 1.5,
     borderColor: Colors.primary,
-    zIndex: 10,
   },
-  circleTabText: {
-    color: '#fff',
-    fontFamily: 'DMSans_700Bold',
-    textAlign: 'center',
+  railTabLabel: {
+    fontFamily: FontFamily.bold,
+    letterSpacing: 0.3,
   },
-  circleTabTextActive: {
-    color: Colors.onPrimary,
+  railTabLabelInactive: {
+    color: '#ffffff',
+    fontSize: sp(17),
   },
-  // Unified anchoring using percentages and consistent horizontal offsets
-  tabTop: {
-    top: '12%',
-    right: '15%',
+  railTabLabelActive: {
+    color: Colors.primary,
+    fontSize: sp(20),
+    fontWeight: '700',
   },
-  tabMiddle: {
-    top: '40%',
-    left: '15%',
-  },
-  tabBottom: {
-    bottom: '15%',
-    right: '15%',
-  },
-  changePhotoBtn: {
+
+  // ── Footer ──────────────────────────────────────────────────────────────────
+  footer: {
     position: 'absolute',
-    bottom: s(24),
-    alignSelf: 'center',
+    bottom: sp(12),
+    left: sp(12),
+    right: sp(12),
+    gap: sp(6),
+  },
+  liveStatusPill: {
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    borderRadius: sp(12),
+    paddingVertical: sp(8),
+    paddingHorizontal: sp(10),
     flexDirection: 'row',
     alignItems: 'center',
-    gap: s(6),
-    backgroundColor: '#ffffff26',
-    paddingVertical: s(8),
-    paddingHorizontal: s(16),
-    borderRadius: s(20),
+    justifyContent: 'space-between',
+  },
+  liveLabel: {
+    fontSize: sp(11),
+    letterSpacing: 0.5,
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontFamily: FontFamily.bold,
+    textTransform: 'uppercase',
+  },
+  statusRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: sp(5),
+  },
+  glowDot: {
+    width: sp(6),
+    height: sp(6),
+    borderRadius: sp(3),
+    backgroundColor: Colors.primary,
+    shadowColor: Colors.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.8,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  statusText: {
+    fontSize: sp(14),
+    fontFamily: FontFamily.bold,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  changePhotoBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+    borderRadius: sp(12),
+    paddingVertical: sp(7),
+    paddingHorizontal: sp(10),
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: sp(5),
   },
   changePhotoText: {
-    color: '#fff',
-    fontSize: s(12),
-    fontFamily: 'DMSans_400Regular',
+    fontSize: sp(14),
+    fontFamily: FontFamily.bold,
+    fontWeight: '700',
+    color: '#ffffff',
   },
 });

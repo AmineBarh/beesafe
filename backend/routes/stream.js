@@ -15,9 +15,20 @@
 const express = require('express');
 const router = express.Router();
 const batchEmitter = require('../services/batchEmitter');
+const { visibleNodeIds } = require('../services/authz');
 
-router.get('/batches', (req, res) => {
+router.get('/batches', async (req, res) => {
     const { nodeId } = req.query;
+
+    // Scope the live feed to the hives this user may see. Super-admin sees all
+    // (allowed = null). Computed once at connect time.
+    let allowed = null;
+    if (req.user.role !== 'SUPER_ADMIN') {
+        allowed = new Set(await visibleNodeIds(req.user));
+        if (nodeId && !allowed.has(String(nodeId))) {
+            return res.status(403).json({ error: 'Accès refusé' });
+        }
+    }
 
     // ── SSE headers ─────────────────────────────────────────────────────────
     res.setHeader('Content-Type', 'text/event-stream');
@@ -51,6 +62,8 @@ router.get('/batches', (req, res) => {
 
     // ── Batch handler ────────────────────────────────────────────────────────
     const onBatch = (batch) => {
+        // Enforce per-user visibility (unless super-admin).
+        if (allowed && !allowed.has(String(batch.nodeId))) return;
         // Filter by nodeId if the client requested it
         if (nodeId && String(batch.nodeId) !== String(nodeId)) return;
 

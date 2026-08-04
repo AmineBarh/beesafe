@@ -6,7 +6,8 @@ import { Colors } from '../../src/theme';
 
 /**
  * Web Fallback for ApiaryMap.
- * expo-maps 0.x does not currently support the Web platform.
+ * @maplibre/maplibre-react-native does not support the Web platform.
+ * The native implementation uses MapLibre GL with OpenStreetMap data.
  */
 export default function ApiaryMap({ apiaries = [], hives = [], onSelectApiary, selectedId }) {
   const allMarkers = useMemo(() => {

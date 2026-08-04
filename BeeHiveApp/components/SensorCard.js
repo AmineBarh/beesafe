@@ -22,7 +22,7 @@ const s = (v) => Math.round(v * Math.min(SW / BASE, 1));
  * @param {'line'|'bar'}  [props.chartType='line']
  * @param {Function}      [props.onPress]   - Opens history modal
  */
-export default function SensorCard({ value, label, unit = '', color, points = [], lastUpdated, style, chartType = 'line', onPress }) {
+function SensorCard({ value, label, unit = '', color, points = [], lastUpdated, style, chartType = 'line', onPress }) {
   const timeSince = useTimeSince(lastUpdated);
 
   // Strip any unit already baked into value so we can show them separately
@@ -143,3 +143,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
 });
+
+// Memoized: dashboard streams update ~every 750ms; skip re-render when props are unchanged.
+export default React.memo(SensorCard);

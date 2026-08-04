@@ -3,6 +3,8 @@ const router = express.Router();
 const Ruche = require('../models/Ruche');
 const multer = require('multer');
 const path = require('path');
+const { canViewApiary, canManageApiary, visibleApiaryIds } = require('../services/authz');
+const { audit } = require('../services/audit');
 
 // Configure multer for photo storage
 const storage = multer.diskStorage({
@@ -24,7 +26,10 @@ router.get('/overview', async (req, res) => {
         const Mesure = require('../models/Mesure');
         const Rucher = require('../models/Rucher');
 
-        const ruches = await Ruche.find().populate('rucherId').lean();
+        // Only hives inside apiaries the caller may see.
+        const apiaryIds = await visibleApiaryIds(req.user);
+        const ruches = await Ruche.find({ rucherId: { $in: apiaryIds }, deletedAt: null })
+            .populate('rucherId').lean();
 
         const enhancedRuches = await Promise.all(ruches.map(async (ruche) => {
             // 1. Get latest Intervention for behavior
@@ -155,8 +160,11 @@ function computeAlertLevel(latest, previous, intervention) {
 // @desc    Get single hive details
 router.get('/:id', async (req, res) => {
     try {
-        const ruche = await Ruche.findById(req.params.id).populate('rucherId');
+        const ruche = await Ruche.findOne({ _id: req.params.id, deletedAt: null }).populate('rucherId');
         if (!ruche) return res.status(404).json({ message: 'Ruche non trouvée' });
+        if (!(await canViewApiary(req.user, ruche.rucherId?._id || ruche.rucherId))) {
+            return res.status(403).json({ message: 'Accès refusé' });
+        }
         res.json(ruche);
     } catch (err) {
         res.status(500).json({ message: err.message });
@@ -168,6 +176,11 @@ router.get('/:id', async (req, res) => {
 router.post('/', async (req, res) => {
     try {
         const { nom, rucherId, typeRuche, typeEssaim, reine, nodeId, createdAt } = req.body;
+
+        // Must be able to manage the target apiary to add a hive to it.
+        if (!(await canManageApiary(req.user, rucherId))) {
+            return res.status(403).json({ message: 'Accès refusé' });
+        }
 
         const newRuche = new Ruche({
             nom,
@@ -207,32 +220,35 @@ router.post('/', async (req, res) => {
 router.delete('/:id', async (req, res) => {
     try {
         const Intervention = require('../models/Intervention');
+        const ruche = await Ruche.findOne({ _id: req.params.id, deletedAt: null });
+        if (!ruche) return res.status(404).json({ message: 'Ruche non trouvée' });
 
-        // 1. Delete all interventions associated with this specific ruche
-        await Intervention.deleteMany({ rucheId: req.params.id });
-
-        // 2. Delete the ruche
-        const ruche = await Ruche.findByIdAndDelete(req.params.id);
-
-        if (!ruche) {
-            return res.status(404).json({ message: 'Ruche non trouvée' });
+        if (!(await canManageApiary(req.user, ruche.rucherId))) {
+            return res.status(403).json({ message: 'Accès refusé' });
         }
 
-        // 4. Remove rucheId from Rucher and decrement nbRuches
+        const now = new Date();
+        // Soft-delete the hive and its interventions (keep the restore window).
+        ruche.deletedAt = now;
+        ruche.deletedById = req.user._id;
+        await ruche.save();
+        await Intervention.updateMany(
+            { rucheId: ruche._id, deletedAt: null },
+            { $set: { deletedAt: now, deletedById: req.user._id } }
+        );
+
         try {
             const Rucher = require('../models/Rucher');
-            await Rucher.findByIdAndUpdate(
-                ruche.rucherId,
-                {
-                    $pull: { rucheIds: ruche._id },
-                    $inc: { nbRuches: -1 }
-                }
-            );
+            await Rucher.findByIdAndUpdate(ruche.rucherId, {
+                $pull: { rucheIds: ruche._id },
+                $inc: { nbRuches: -1 },
+            });
         } catch (updateErr) {
             console.warn('[DB] Could not update Rucher relational data during deletion:', updateErr.message);
         }
 
-        res.json({ message: 'Ruche et ses inspections ont été supprimées avec succès.' });
+        await audit(req, 'HIVE_DELETED', { entityType: 'Ruche', entityId: ruche._id, metadata: { soft: true } });
+        res.json({ message: 'Ruche supprimée (récupérable par un administrateur).' });
     } catch (err) {
         console.error('Delete Ruche Error:', err);
         res.status(500).json({ message: err.message });
@@ -245,11 +261,14 @@ router.post('/:id/photo', upload.single('photo'), async (req, res) => {
     try {
         if (!req.file) return res.status(400).json({ message: 'Aucun fichier uploadé' });
 
+        const target = await Ruche.findOne({ _id: req.params.id, deletedAt: null }).select('rucherId').lean();
+        if (!target) return res.status(404).json({ message: 'Ruche non trouvée' });
+        if (!(await canManageApiary(req.user, target.rucherId))) {
+            return res.status(403).json({ message: 'Accès refusé' });
+        }
+
         const photoUrl = `/uploads/ruches/${req.file.filename}`;
         const ruche = await Ruche.findByIdAndUpdate(req.params.id, { photo: photoUrl }, { new: true });
-
-        if (!ruche) return res.status(404).json({ message: 'Ruche non trouvée' });
-
         res.json({ photoUrl });
     } catch (err) {
         console.error('Photo Upload Error:', err);
@@ -261,8 +280,14 @@ router.post('/:id/photo', upload.single('photo'), async (req, res) => {
 // @desc    Update a hive
 router.patch('/:id', async (req, res) => {
     try {
-        const ruche = await Ruche.findByIdAndUpdate(req.params.id, req.body, { new: true });
-        if (!ruche) return res.status(404).json({ message: 'Ruche non trouvée' });
+        const target = await Ruche.findOne({ _id: req.params.id, deletedAt: null });
+        if (!target) return res.status(404).json({ message: 'Ruche non trouvée' });
+        if (!(await canManageApiary(req.user, target.rucherId))) {
+            return res.status(403).json({ message: 'Accès refusé' });
+        }
+        // Never allow moving a hive to another apiary or resurrecting via client input.
+        const { rucherId, deletedAt, deletedById, _id, ...safe } = req.body;
+        const ruche = await Ruche.findByIdAndUpdate(req.params.id, safe, { new: true });
         res.json(ruche);
     } catch (err) {
         res.status(400).json({ message: err.message });

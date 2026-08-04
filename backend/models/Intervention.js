@@ -53,7 +53,14 @@ const InterventionSchema = new mongoose.Schema({
         nbCadresHausse: { type: Number }
     },
 
-    modifiedAt: { type: String }
+    modifiedAt: { type: String },
+
+    // Inspector is stamped server-side from the authenticated user — apiculteurId
+    // / apiculteurNom above are set from req.user, never trusted from the client.
+
+    // Soft delete
+    deletedAt: { type: Date, default: null },
+    deletedById: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true });
 
 module.exports = mongoose.model('Intervention', InterventionSchema);

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useHiveStream } from '../context/MqttContext';
+import { Colors } from '../src/theme';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  ConnectionStatusBanner
@@ -25,7 +26,7 @@ export default function ConnectionStatusBanner() {
                 <Ionicons
                     name={isFailed ? 'cloud-offline' : 'cloud-outline'}
                     size={18}
-                    color="#FFFFFF"
+                    color={Colors.surface}
                     style={styles.icon}
                 />
                 <Text style={styles.text}>
@@ -40,7 +41,7 @@ export default function ConnectionStatusBanner() {
                     onPress={retryConnection}
                     activeOpacity={0.7}
                 >
-                    <Ionicons name="refresh" size={14} color="#FFFFFF" />
+                    <Ionicons name="refresh" size={14} color={Colors.surface} />
                     <Text style={styles.retryText}>Réessayer</Text>
                 </TouchableOpacity>
             )}
@@ -57,10 +58,10 @@ const styles = StyleSheet.create({
         paddingVertical: 10,
     },
     bannerReconnecting: {
-        backgroundColor: '#E67E22', // warm amber
+        backgroundColor: Colors.secondary,
     },
     bannerFailed: {
-        backgroundColor: '#E74C3C', // red
+        backgroundColor: Colors.error,
     },
     content: {
         flexDirection: 'row',
@@ -71,7 +72,7 @@ const styles = StyleSheet.create({
         marginRight: 8,
     },
     text: {
-        color: '#FFFFFF',
+        color: Colors.surface,
         fontSize: 13,
         fontWeight: '600',
     },

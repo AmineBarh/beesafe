@@ -2,8 +2,13 @@ import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
   Alert, Platform, RefreshControl, Animated,
-  StatusBar as RNStatusBar, useWindowDimensions
+  StatusBar as RNStatusBar, useWindowDimensions,
+  LayoutAnimation, UIManager
 } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import {
@@ -13,9 +18,10 @@ import {
 } from '@expo-google-fonts/dm-sans';
 
 import { s } from '../src/utils/scaling';
-import { apiFetch, getCurrentIP, resetServer } from '../src/api';
+import { apiFetch, getCurrentIP, resetServer, logoutAndReset } from '../src/api';
 import { Colors, FontFamily, Radius, Spacing } from '../src/theme';
 import ApiaryMap from '../components/map/ApiaryMap';
+import ScreenHeader, { Wordmark } from '../components/ScreenHeader';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -60,6 +66,21 @@ const getStatusColor = (alerts, hives) => {
 
 // ── Skeleton Card ─────────────────────────────────────────────────────────────
 
+// Module-scoped so its identity is stable — the shimmer animation re-renders the
+// skeleton each frame (color interpolation can't use the native driver), and an
+// inline component would remount on every one of those frames.
+const SkeletonBar = ({ bg, width, height, mt }) => (
+  <Animated.View
+    style={{
+      width,
+      height,
+      borderRadius: Radius.sm,
+      backgroundColor: bg,
+      marginTop: mt || 0,
+    }}
+  />
+);
+
 function SkeletonCard() {
   const shimmer = useRef(new Animated.Value(0)).current;
 
@@ -85,24 +106,12 @@ function SkeletonCard() {
     outputRange: [Colors.surfaceContainerLow, Colors.surfaceContainer],
   });
 
-  const Bar = ({ width, height, mt }) => (
-    <Animated.View
-      style={{
-        width,
-        height,
-        borderRadius: Radius.sm,
-        backgroundColor: bg,
-        marginTop: mt || 0,
-      }}
-    />
-  );
-
   return (
     <View style={[styles.card, { height: s(186) }]}>
-      <Bar width="55%" height={22} />
-      <Bar width="40%" height={14} mt={Spacing.sm} />
-      <Bar width="75%" height={20} mt={Spacing.md} />
-      <Bar width="30%" height={13} mt={Spacing.sm} />
+      <SkeletonBar bg={bg} width="55%" height={22} />
+      <SkeletonBar bg={bg} width="40%" height={14} mt={Spacing.sm} />
+      <SkeletonBar bg={bg} width="75%" height={20} mt={Spacing.md} />
+      <SkeletonBar bg={bg} width="30%" height={13} mt={Spacing.sm} />
       <View
         style={[
           styles.statusStrip,
@@ -233,7 +242,7 @@ export default function RucherListScreen({ navigation }) {
   // ── Server Reset ──────────────────────────────────────────────────────────
 
   const handleSwitchServer = () => {
-    const msg = 'Voulez-vous vous déconnecter et changer de réseau ?';
+    const msg = 'Voulez-vous changer de serveur ? Votre session restera active.';
     if (Platform.OS === 'web') {
       if (window.confirm(msg)) {
         resetServer();
@@ -241,7 +250,21 @@ export default function RucherListScreen({ navigation }) {
     } else {
       Alert.alert('Changer de serveur', msg, [
         { text: 'Annuler', style: 'cancel' },
-        { text: 'Changer', style: 'destructive', onPress: () => resetServer() },
+        { text: 'Changer', onPress: () => resetServer() },
+      ]);
+    }
+  };
+
+  const handleLogout = () => {
+    const msg = 'Voulez-vous vous déconnecter ?';
+    if (Platform.OS === 'web') {
+      if (window.confirm(msg)) {
+        logoutAndReset();
+      }
+    } else {
+      Alert.alert('Déconnexion', msg, [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Se déconnecter', style: 'destructive', onPress: () => logoutAndReset() },
       ]);
     }
   };
@@ -252,7 +275,9 @@ export default function RucherListScreen({ navigation }) {
     try {
       const res = await apiFetch('/ruchers');
       if (!res.ok) throw new Error('Erreur serveur');
-      setRuchers(await res.json());
+      const data = await res.json();
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setRuchers(data);
     } catch (err) {
       const currentIp = getCurrentIP();
       const msg = `Impossible de charger les ruchers.\n\nServeur tenté: ${currentIp}\nErreur: ${err.message}`;
@@ -356,10 +381,25 @@ export default function RucherListScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.root}>
+      {/* Full-width header spans the whole screen, above the split panels */}
+      <View style={{
+        paddingTop: isWeb ? 0 : insets.top,
+        paddingLeft: isWeb ? 0 : insets.left,
+        paddingRight: isWeb ? 0 : insets.right,
+      }}>
+        <ScreenHeader
+          left={<Wordmark />}
+          actions={[
+            { kind: 'icon', icon: 'swap-horizontal', onPress: handleSwitchServer, a11y: 'Changer de serveur' },
+            { kind: 'chip', icon: 'people-outline', label: 'Apiculteurs', onPress: () => navigation.navigate('ApiculteurList') },
+            { kind: 'cta', icon: 'plus', label: 'Nouveau rucher', onPress: () => navigation.navigate('RucherForm') },
+          ]}
+        />
+      </View>
+
       <View style={[
         styles.splitContainer,
         {
-          paddingTop: isWeb ? 0 : insets.top,
           paddingLeft: isWeb ? 0 : insets.left,
           paddingRight: isWeb ? 0 : insets.right,
           paddingBottom: isWeb ? 0 : insets.bottom,
@@ -381,35 +421,6 @@ export default function RucherListScreen({ navigation }) {
 
         {/* ── Right Panel: Content ───────────────────────────────────────── */}
         <View style={styles.rightPanel}>
-          {/* Top row */}
-          <View style={styles.topRow}>
-            <Text style={styles.wordmark}>BeeSafe</Text>
-            <View style={styles.topActions}>
-              <TouchableOpacity
-                style={styles.serverBtn}
-                activeOpacity={0.8}
-                onPress={handleSwitchServer}
-              >
-                <Ionicons name="swap-horizontal" size={20} color={Colors.onSurface} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.apiculteurBtn}
-                activeOpacity={0.8}
-                onPress={() => navigation.navigate('ApiculteurList')}
-              >
-                <Ionicons name="people-outline" size={20} color={Colors.primary} />
-                <Text style={styles.apiculteurBtnText}>Apiculteurs</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.ctaButton}
-                activeOpacity={0.8}
-                onPress={() => navigation.navigate('RucherForm')}
-              >
-                <Feather name="plus" size={20} color={Colors.onPrimary} />
-                <Text style={styles.ctaText}>Nouveau rucher</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
 
           {/* Card list */}
           {loading ? (
@@ -449,6 +460,16 @@ export default function RucherListScreen({ navigation }) {
           )}
         </View>
       </View>
+
+      {/* Floating disconnect button — bottom right */}
+      <TouchableOpacity
+        style={[styles.logoutFab, { bottom: insets.bottom + s(20) }]}
+        activeOpacity={0.85}
+        onPress={handleLogout}
+        accessibilityLabel="Se déconnecter"
+      >
+        <Ionicons name="log-out-outline" size={22} color={Colors.error} />
+      </TouchableOpacity>
     </SafeAreaView>
   );
 }
@@ -479,6 +500,7 @@ const styles = StyleSheet.create({
   rightPanel: {
     flex: 1,
     paddingHorizontal: s(Spacing.lg),
+    paddingTop: s(Spacing.lg),
   },
 
   /* Top row */
@@ -492,7 +514,7 @@ const styles = StyleSheet.create({
   wordmark: {
     fontSize: s(24),
     fontFamily: FontFamily.bold,
-    color: Colors.onSurface,
+    color: Colors.primary,
   },
   topActions: {
     flexDirection: 'row',
@@ -505,9 +527,27 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
     backgroundColor: Colors.surface,
     borderWidth: 1.5,
-    borderColor: '#E5E5E5',
+    borderColor: Colors.surfaceContainer,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  logoutFab: {
+    position: 'absolute',
+    right: s(20),
+    width: s(52),
+    height: s(52),
+    borderRadius: s(26),
+    backgroundColor: Colors.surface,
+    borderWidth: 1.5,
+    borderColor: Colors.surfaceContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 6,
+    zIndex: 10,
   },
   apiculteurBtn: {
     flexDirection: 'row',

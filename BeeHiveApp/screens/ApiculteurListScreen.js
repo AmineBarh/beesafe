@@ -2,14 +2,79 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, TextInput,
   StyleSheet, Alert, Platform, ScrollView,
-  ActivityIndicator, Modal, RefreshControl
+  ActivityIndicator, Modal, RefreshControl, LayoutAnimation, UIManager
 } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { useFonts, DMSans_400Regular, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
+import * as Clipboard from 'expo-clipboard';
 import { s } from '../src/utils/scaling';
 import { apiFetch } from '../src/api';
 import { Colors, FontFamily, Radius, Spacing } from '../src/theme';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// InviteCodeModal — shows the one-time code with a copy button
+// ─────────────────────────────────────────────────────────────────────────────
+
+function InviteCodeModal({ invite, onClose }) {
+  const [copied, setCopied] = useState(false);
+  if (!invite) return null;
+
+  const copy = async () => {
+    try {
+      await Clipboard.setStringAsync(invite.code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch (_) {}
+  };
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={codeStyles.overlay}>
+        <View style={codeStyles.card}>
+          <Ionicons name="key" size={s(34)} color={Colors.primary} />
+          <Text style={codeStyles.title}>Code d'invitation</Text>
+          <Text style={codeStyles.sub}>
+            Transmettez ce code à {invite.email}. Il l'entrera dans l'app via
+            « J'ai un code d'invitation ».
+          </Text>
+
+          <TouchableOpacity style={codeStyles.codeBox} onPress={copy} activeOpacity={0.7}>
+            <Text style={codeStyles.code}>{invite.code}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={codeStyles.copyBtn} onPress={copy} activeOpacity={0.85}>
+            <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={s(18)} color={Colors.onPrimary} />
+            <Text style={codeStyles.copyText}>{copied ? 'Copié !' : 'Copier le code'}</Text>
+          </TouchableOpacity>
+
+          <Text style={codeStyles.expiry}>Valable une seule fois · à usage unique</Text>
+          <TouchableOpacity onPress={onClose} style={codeStyles.closeBtn}>
+            <Text style={codeStyles.closeText}>Fermer</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const codeStyles = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: s(24) },
+  card: { width: '100%', maxWidth: s(360), backgroundColor: Colors.surface, borderRadius: Radius.lg, padding: s(24), alignItems: 'center', gap: s(10) },
+  title: { fontFamily: FontFamily.bold, fontSize: s(18), color: Colors.onSurface },
+  sub: { fontFamily: FontFamily.body, fontSize: s(13), color: Colors.onSurfaceVariant, textAlign: 'center' },
+  codeBox: { backgroundColor: 'rgba(0,255,136,0.05)', borderWidth: 2, borderColor: Colors.primary + '55', borderRadius: Radius.md, paddingVertical: s(14), paddingHorizontal: s(28), marginTop: s(6) },
+  code: { fontFamily: FontFamily.bold, fontSize: s(40), letterSpacing: s(8), color: Colors.primary, textAlign: 'center' },
+  copyBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: s(8), backgroundColor: Colors.primary, borderRadius: Radius.full, paddingVertical: s(12), paddingHorizontal: s(24), marginTop: s(8), minWidth: s(180) },
+  copyText: { fontFamily: FontFamily.bold, fontSize: s(15), color: Colors.onPrimary },
+  expiry: { fontFamily: FontFamily.body, fontSize: s(11), color: Colors.onSurfaceVariant, marginTop: s(4) },
+  closeBtn: { marginTop: s(6), padding: s(8) },
+  closeText: { fontFamily: FontFamily.bold, fontSize: s(14), color: Colors.onSurfaceVariant },
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ApiculteurFormModal — create / edit a beekeeper
@@ -31,7 +96,9 @@ function ApiculteurFormModal({ visible, apiculteur, ruchers, onSave, onCancel })
       setPrenom(apiculteur.prenom || '');
       setEmail(apiculteur.email || '');
       setTelephone(apiculteur.telephone || '');
-      setSelectedRucherIds((apiculteur.rucherIds || []).map(id => String(id)));
+      setSelectedRucherIds(
+        (apiculteur.ruchers || apiculteur.rucherIds || []).map(r => String(r._id || r))
+      );
     } else {
       setNom(''); setPrenom(''); setEmail(''); setTelephone('');
       setSelectedRucherIds([]);
@@ -255,18 +322,36 @@ function ApiculteurCard({ apiculteur, onEdit, onDelete }) {
           <Text style={cStyles.phone}>{apiculteur.telephone}</Text>
         ) : null}
 
-        {/* Assigned ruchers pills */}
-        <View style={cStyles.tagRow}>
-          {(apiculteur.ruchers || []).length === 0
-            ? <Text style={cStyles.noRucher}>Aucun rucher assigné</Text>
-            : (apiculteur.ruchers || []).map(r => (
-              <View key={r._id} style={cStyles.tag}>
-                <Ionicons name="leaf" size={s(11)} color={Colors.primary} />
-                <Text style={cStyles.tagText} numberOfLines={1}>{r.nom}</Text>
-              </View>
-            ))
-          }
-        </View>
+        {/* Pending invitation: show the code with a copy button */}
+        {apiculteur.status === 'PENDING' && apiculteur.code ? (
+          <View style={cStyles.pendingRow}>
+            <View style={cStyles.pendingBadge}>
+              <Ionicons name="time-outline" size={s(11)} color={Colors.onSurfaceVariant} />
+              <Text style={cStyles.pendingText}>Invitation en attente</Text>
+            </View>
+            <TouchableOpacity
+              style={cStyles.codePill}
+              onPress={async () => { try { await Clipboard.setStringAsync(apiculteur.code); } catch (_) {} }}
+              activeOpacity={0.7}
+            >
+              <Text style={cStyles.codePillText}>{apiculteur.code}</Text>
+              <Ionicons name="copy-outline" size={s(12)} color={Colors.primary} />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          /* Assigned ruchers pills */
+          <View style={cStyles.tagRow}>
+            {(apiculteur.ruchers || []).length === 0
+              ? <Text style={cStyles.noRucher}>Aucun rucher assigné</Text>
+              : (apiculteur.ruchers || []).map(r => (
+                <View key={r._id} style={cStyles.tag}>
+                  <Ionicons name="leaf" size={s(11)} color={Colors.primary} />
+                  <Text style={cStyles.tagText} numberOfLines={1}>{r.nom}</Text>
+                </View>
+              ))
+            }
+          </View>
+        )}
       </View>
     </TouchableOpacity>
   );
@@ -294,12 +379,17 @@ const cStyles = StyleSheet.create({
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: s(6), marginTop: s(8) },
   tag: {
     flexDirection: 'row', alignItems: 'center', gap: s(4),
-    backgroundColor: '#f0fdf4', borderRadius: Radius.full,
+    backgroundColor: 'rgba(0,255,136,0.05)', borderRadius: Radius.full,
     paddingHorizontal: s(10), paddingVertical: s(4),
     borderWidth: 1, borderColor: Colors.primary + '44',
   },
   tagText: { fontFamily: FontFamily.bold, fontSize: s(11), color: Colors.primary },
   noRucher: { fontFamily: FontFamily.body, fontSize: s(12), color: Colors.onSurfaceVariant + '88', fontStyle: 'italic' },
+  pendingRow: { flexDirection: 'row', alignItems: 'center', gap: s(8), marginTop: s(8), flexWrap: 'wrap' },
+  pendingBadge: { flexDirection: 'row', alignItems: 'center', gap: s(4), backgroundColor: Colors.surfaceContainerLow, borderRadius: Radius.full, paddingHorizontal: s(8), paddingVertical: s(3) },
+  pendingText: { fontFamily: FontFamily.bold, fontSize: s(10), color: Colors.onSurfaceVariant },
+  codePill: { flexDirection: 'row', alignItems: 'center', gap: s(6), backgroundColor: 'rgba(0,255,136,0.05)', borderRadius: Radius.full, paddingHorizontal: s(10), paddingVertical: s(4), borderWidth: 1, borderColor: Colors.primary + '55' },
+  codePillText: { fontFamily: FontFamily.bold, fontSize: s(13), letterSpacing: s(2), color: Colors.primary },
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -317,6 +407,7 @@ export default function ApiculteurListScreen({ navigation }) {
 
   const [formVisible, setFormVisible] = useState(false);
   const [editTarget, setEditTarget] = useState(null); // null = create mode
+  const [inviteCode, setInviteCode] = useState(null); // { code, email } when an invite was just created
 
   const [fontsLoaded] = useFonts({ DMSans_400Regular, DMSans_700Bold });
 
@@ -329,6 +420,7 @@ export default function ApiculteurListScreen({ navigation }) {
         apiFetch('/ruchers'),
       ]);
       if (!aRes.ok || !rRes.ok) throw new Error('Erreur serveur');
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setApiculteurs(await aRes.json());
       setRuchers(await rRes.json());
     } catch (err) {
@@ -370,6 +462,15 @@ export default function ApiculteurListScreen({ navigation }) {
     }
 
     setFormVisible(false);
+
+    // Creating a beekeeper issues an INVITATION — show the short code on screen
+    // with a copy button so the manager can hand it over.
+    if (!isEdit) {
+      const body = await res.json().catch(() => ({}));
+      if (body.code) {
+        setInviteCode({ code: body.code, email: body.email });
+      }
+    }
     fetchAll();
   };
 
@@ -382,6 +483,7 @@ export default function ApiculteurListScreen({ navigation }) {
     const doDelete = async () => {
       const res = await apiFetch(`/apiculteurs/${apiculteur._id}`, { method: 'DELETE' });
       if (!res.ok) { Alert.alert('Erreur', 'Impossible de supprimer.'); return; }
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setApiculteurs(prev => prev.filter(a => a._id !== apiculteur._id));
     };
 
@@ -486,6 +588,9 @@ export default function ApiculteurListScreen({ navigation }) {
         onSave={handleSave}
         onCancel={closeForm}
       />
+
+      {/* One-time invite code with copy button */}
+      <InviteCodeModal invite={inviteCode} onClose={() => setInviteCode(null)} />
     </SafeAreaView>
   );
 }

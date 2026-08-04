@@ -272,4 +272,6 @@ const styles = StyleSheet.create({
   },
 });
 
-export default BentoGrid;
+// Memoized: the hive dashboard re-renders on every ~750ms stream tick;
+// skip BentoGrid work unless its props actually change.
+export default React.memo(BentoGrid);

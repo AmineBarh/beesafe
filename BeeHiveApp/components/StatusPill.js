@@ -34,7 +34,7 @@ const styles = StyleSheet.create({
     minHeight: s(40),
   },
   age: {
-    color: '#FFFFFF',
+    color: Colors.surface,
     fontSize: s(14),
     fontFamily: FontFamily.bold,
   },
@@ -43,7 +43,7 @@ const styles = StyleSheet.create({
     fontSize: s(14),
   },
   temp: {
-    color: '#FFFFFF',
+    color: Colors.surface,
     fontSize: s(16),
     fontFamily: FontFamily.bold,
   },

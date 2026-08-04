@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const Mesure = require('../models/Mesure');
 const Ruche = require('../models/Ruche');
+const { canViewNode, canManageNode } = require('../services/authz');
 
 // ── Bucket config for downsampling ───────────────────────────────────────────
 // Each range maps to: how far back to query, and how many minutes per bucket.
@@ -23,6 +24,7 @@ router.get('/debug-coverage', async (req, res) => {
     try {
         const { nodeId } = req.query;
         if (!nodeId) return res.status(400).json({ message: 'nodeId is required' });
+        if (!(await canViewNode(req.user, nodeId))) return res.status(403).json({ message: 'Accès refusé' });
 
         const first = await Mesure.findOne({ nodeId: String(nodeId) }).sort({ timestamp: 1 }).lean();
         const last = await Mesure.findOne({ nodeId: String(nodeId) }).sort({ timestamp: -1 }).lean();
@@ -56,6 +58,7 @@ router.get('/history', async (req, res) => {
         const { nodeId, field, range = 'week' } = req.query;
 
         if (!nodeId) return res.status(400).json({ message: 'nodeId is required' });
+        if (!(await canViewNode(req.user, nodeId))) return res.status(403).json({ message: 'Accès refusé' });
         if (!field || !VALID_FIELDS.includes(field)) {
             return res.status(400).json({ message: `field must be one of: ${VALID_FIELDS.join(', ')}` });
         }
@@ -252,6 +255,7 @@ router.get('/history', async (req, res) => {
 // @desc    Get historical measures for a hive
 router.get('/:nodeId', async (req, res) => {
     try {
+        if (!(await canViewNode(req.user, req.params.nodeId))) return res.status(403).json({ message: 'Accès refusé' });
         const limit = parseInt(req.query.limit) || 100;
         const measures = await Mesure.find({ nodeId: req.params.nodeId })
             .sort({ timestamp: -1 })
@@ -267,6 +271,7 @@ router.get('/:nodeId', async (req, res) => {
 router.post('/', async (req, res) => {
     try {
         const { nodeId, measurements } = req.body;
+        if (!(await canManageNode(req.user, nodeId))) return res.status(403).json({ message: 'Accès refusé' });
         const ruche = await Ruche.findOne({ nodeId });
         if (!ruche) return res.status(404).json({ message: 'Ruche non trouvée' });
 

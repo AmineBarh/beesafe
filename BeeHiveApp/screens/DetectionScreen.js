@@ -25,6 +25,7 @@ import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { s } from '../src/utils/scaling';
 import { Colors, FontFamily, Radius, Spacing } from '../src/theme';
+import { decodeJpegToSquareCHW } from '../src/utils/jpegDecode';
 
 /// ── Config ───────────────────────────────────────────────────────────────────
 
@@ -41,7 +42,7 @@ const QUEEN_CLASS_ID = 1;
  * Color palette for bounding boxes — one color per class.
  * green for drone, pink/red for queen.
  */
-const CLASS_COLORS = ['#00FF88', '#FF2D55'];
+const CLASS_COLORS = [Colors.primary, Colors.error];
 
 /**
  * Per-class confidence thresholds.
@@ -101,22 +102,22 @@ function postProcess(outputData, origW, origH, numClasses) {
       const stride = Math.round(numAnchors);
       cx = outputData[0 * stride + i];
       cy = outputData[1 * stride + i];
-      w  = outputData[2 * stride + i];
-      h  = outputData[3 * stride + i];
+      w = outputData[2 * stride + i];
+      h = outputData[3 * stride + i];
       scores = CLASS_NAMES.map((_, c) => outputData[(4 + c) * stride + i]);
     } else {
       // Shape: [numAnchors, 4+numClasses] — row-major
       const base = i * (4 + numClasses);
       cx = outputData[base + 0];
       cy = outputData[base + 1];
-      w  = outputData[base + 2];
-      h  = outputData[base + 3];
+      w = outputData[base + 2];
+      h = outputData[base + 3];
       scores = CLASS_NAMES.map((_, c) => outputData[base + 4 + c]);
     }
 
     const maxScore = Math.max(...scores);
     const classId = scores.indexOf(maxScore);
-    
+
     // Apply per-class confidence thresholds
     const threshold = CONF_THRESHOLDS[classId] ?? 0.40;
     if (maxScore < threshold) continue;
@@ -184,11 +185,11 @@ function nms(dets, iouThresh) {
 // ── BoundingBox overlay component ─────────────────────────────────────────────
 
 function BoundingBox({ det, screenW, screenH }) {
-  const color = CLASS_COLORS[det.classId] ?? '#FFFFFF';
+  const color = CLASS_COLORS[det.classId] ?? Colors.surface;
   const label = `${CLASS_NAMES[det.classId] ?? '?'} ${(det.score * 100).toFixed(0)}%`;
-  const left   = det.x1 * screenW;
-  const top    = det.y1 * screenH;
-  const width  = (det.x2 - det.x1) * screenW;
+  const left = det.x1 * screenW;
+  const top = det.y1 * screenH;
+  const width = (det.x2 - det.x1) * screenW;
   const height = (det.y2 - det.y1) * screenH;
 
   return (
@@ -228,21 +229,23 @@ export default function DetectionScreen({ route, navigation }) {
   const [permission, requestPermission] = useCameraPermissions();
   const [modelReady, setModelReady] = useState(false);
   const [modelError, setModelError] = useState(null);
+  const [inferError, setInferError] = useState(null);
   const [detections, setDetections] = useState([]);
   const [fps, setFps] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
-  
+
   // Detection mode (fixed to 'queen_drone')
   const mode = 'queen_drone';
-  
+
   // State for stable queen confirmation (k-of-N temporal vote)
   const [isQueenConfirmed, setIsQueenConfirmed] = useState(false);
 
-  const sessionRef  = useRef(null);
-  const isInferRef  = useRef(false);  // guard: prevent concurrent inference
+  const sessionRef = useRef(null);
+  const isInferRef = useRef(false);  // guard: prevent concurrent inference
+  const inferTimeoutRef = useRef(null); // handle for the pacing setTimeout (cancelable)
   const fpsCountRef = useRef({ count: 0, t: Date.now() });
-  const pulseAnim   = useRef(new Animated.Value(1)).current;
-  
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+
   // Ref to track historical queen detections across frames
   const queenHistoryRef = useRef([]);
 
@@ -253,17 +256,35 @@ export default function DetectionScreen({ route, navigation }) {
     let cancelled = false;
     (async () => {
       try {
-        const { InferenceSession } = await import('onnxruntime-react-native');
-        // The model must be placed at: BeeHiveApp/assets/model.onnx
-        const modelAsset = require('../assets/model.onnx');
-        
-        // Pass session options for CPU execution with 8 threads (Android CPU requirement)
+        if (Platform.OS === 'web') {
+          throw new Error('Détection IA disponible uniquement sur l\'application mobile (Android/iOS)');
+        }
+        const ortModule = await import('onnxruntime-react-native');
+        const InferenceSession = ortModule.InferenceSession || ortModule.default?.InferenceSession;
+        if (!InferenceSession) {
+          throw new Error('ONNX Runtime InferenceSession module is unavailable');
+        }
+        const { Asset } = await import('expo-asset');
+        const modelModule = require('../assets/model.onnx');
+        const asset = Asset.fromModule(modelModule);
+        if (!asset.downloaded) {
+          await asset.downloadAsync();
+        }
+        const modelSource = asset.localUri || asset.uri || modelModule;
+
         const sessionOptions = {
-          intraOpNumThreads: 8,
-          executionMode: 'sequential'
+          intraOpNumThreads: Platform.OS === 'ios' ? 4 : 2,
+          executionMode: 'sequential',
         };
-        const session = await InferenceSession.create(modelAsset, sessionOptions);
-        
+
+        let session;
+        try {
+          session = await InferenceSession.create(modelSource, sessionOptions);
+        } catch (e1) {
+          console.warn('[DetectionScreen] Failed to load with options, retrying default:', e1?.message);
+          session = await InferenceSession.create(modelSource);
+        }
+
         if (!cancelled) {
           sessionRef.current = session;
           setModelReady(true);
@@ -291,7 +312,7 @@ export default function DetectionScreen({ route, navigation }) {
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 0.3, duration: 600, useNativeDriver: true }),
-        Animated.timing(pulseAnim, { toValue: 1,   duration: 600, useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 1, duration: 600, useNativeDriver: true }),
       ])
     );
     loop.start();
@@ -299,15 +320,6 @@ export default function DetectionScreen({ route, navigation }) {
   }, [isRunning, pulseAnim]);
 
   // ── Frame capture & inference ───────────────────────────────────────────────
-  /**
-   * expo-camera does not provide raw pixel buffers on React Native Web.
-   * On native (Android/iOS), we use takePictureAsync at low quality to
-   * grab a JPEG and decode it into float32 tensors for ONNX inference.
-   *
-   * NOTE: For production with YOLO11x, this approach is functional but
-   * framerate will be limited by JPEG encode/decode + model inference time.
-   * Consider YOLO11n for faster real-time performance.
-   */
   const cameraRef = useRef(null);
 
   const runInference = useCallback(async () => {
@@ -315,7 +327,8 @@ export default function DetectionScreen({ route, navigation }) {
     isInferRef.current = true;
 
     try {
-      const { Tensor } = await import('onnxruntime-react-native');
+      const ortModule = await import('onnxruntime-react-native');
+      const Tensor = ortModule.Tensor || ortModule.default?.Tensor;
 
       // Capture a frame at reduced quality for speed
       const pic = await cameraRef.current.takePictureAsync({
@@ -324,15 +337,7 @@ export default function DetectionScreen({ route, navigation }) {
         skipProcessing: true,
       });
 
-      // Decode base64 JPEG → pixel data using a canvas (works in Expo web)
-      // On native this requires expo-image or similar; here we create
-      // a blank tensor if decoding fails to keep the UI from crashing.
-      let float32Data;
-      try {
-        float32Data = await jpegBase64ToFloat32(pic.base64, MODEL_INPUT_SIZE);
-      } catch {
-        float32Data = new Float32Array(3 * MODEL_INPUT_SIZE * MODEL_INPUT_SIZE);
-      }
+      let float32Data = await jpegBase64ToFloat32(pic.base64, MODEL_INPUT_SIZE);
 
       const inputTensor = new Tensor('float32', float32Data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
       const feeds = { [sessionRef.current.inputNames[0]]: inputTensor };
@@ -340,11 +345,12 @@ export default function DetectionScreen({ route, navigation }) {
       const outputTensor = results[sessionRef.current.outputNames[0]];
       const dets = postProcess(Array.from(outputTensor.data), pic.width, pic.height, CLASS_NAMES.length);
       setDetections(dets);
+      setInferError(null);
 
       // k-of-N temporal vote implementation:
       // Check if the Queen is detected in the current frame
       const queenDetected = dets.some(d => d.classId === QUEEN_CLASS_ID);
-      
+
       // Update rolling temporal history array
       queenHistoryRef.current.push(queenDetected);
       if (queenHistoryRef.current.length > TEMPORAL_N) {
@@ -364,16 +370,32 @@ export default function DetectionScreen({ route, navigation }) {
       }
     } catch (err) {
       console.warn('[ONNX] Inference error:', err.message);
+      setInferError(err?.message || String(err));
     } finally {
       isInferRef.current = false;
-      // Schedule next frame
-      if (isRunning) setTimeout(runInference, 50);
+      // Schedule next frame with reasonable pacing (150ms) to prevent memory & camera buffer overflow.
+      // Store the handle so stop/unmount can cancel the pending tick.
+      if (isRunning) inferTimeoutRef.current = setTimeout(runInference, 150);
     }
   }, [isRunning]);
 
   useEffect(() => {
     if (isRunning) runInference();
+    return () => {
+      // Cancel any pending inference tick on stop or unmount
+      if (inferTimeoutRef.current) {
+        clearTimeout(inferTimeoutRef.current);
+        inferTimeoutRef.current = null;
+      }
+    };
   }, [isRunning, runInference]);
+
+  const isInsideFrame = useCallback((det) => {
+    // Target frame: x from 10% to 90%, y from 25% to 75%
+    const cx = (det.x1 + det.x2) / 2;
+    const cy = (det.y1 + det.y2) / 2;
+    return cx >= 0.1 && cx <= 0.9 && cy >= 0.25 && cy <= 0.75;
+  }, []);
 
   // ── Camera permission gate ───────────────────────────────────────────────────
   if (!permission) {
@@ -410,13 +432,6 @@ export default function DetectionScreen({ route, navigation }) {
       </View>
     );
   }
-
-  const isInsideFrame = useCallback((det) => {
-    // Target frame: x from 10% to 90%, y from 25% to 75%
-    const cx = (det.x1 + det.x2) / 2;
-    const cy = (det.y1 + det.y2) / 2;
-    return cx >= 0.1 && cx <= 0.9 && cy >= 0.25 && cy <= 0.75;
-  }, []);
 
   const getModeTitle = () => {
     switch (mode) {
@@ -490,13 +505,21 @@ export default function DetectionScreen({ route, navigation }) {
 
       {/* Top bar container */}
       <View style={[styles.topBarContainer, { paddingTop: insets.top + s(8) }]}>
+        {inferError && (
+          <View style={{ backgroundColor: 'rgba(255,59,48,0.9)', padding: s(8), borderRadius: s(8), marginBottom: s(8), flexDirection: 'row', alignItems: 'center', gap: s(8) }}>
+            <Feather name="alert-circle" size={18} color={Colors.surface} />
+            <Text style={{ color: Colors.surface, fontSize: s(12), fontFamily: FontFamily.medium, flex: 1 }} numberOfLines={2}>
+              {inferError}
+            </Text>
+          </View>
+        )}
         <View style={styles.topHeader}>
           <TouchableOpacity
             style={styles.backBtn}
             onPress={() => { setIsRunning(false); navigation.goBack(); }}
             activeOpacity={0.8}
           >
-            <Feather name="x" size={22} color="#fff" />
+            <Feather name="x" size={22} color={Colors.surface} />
           </TouchableOpacity>
 
           <View style={styles.titleArea}>
@@ -535,7 +558,7 @@ export default function DetectionScreen({ route, navigation }) {
             onPress={() => setIsRunning(prev => !prev)}
             activeOpacity={0.85}
           >
-            <Feather name={isRunning ? 'square' : 'play'} size={20} color={isRunning ? '#fff' : Colors.onPrimary} />
+            <Feather name={isRunning ? 'square' : 'play'} size={20} color={isRunning ? Colors.surface : Colors.onPrimary} />
             <Text style={[styles.startBtnText, isRunning && styles.stopBtnText]}>
               {isRunning ? 'Arrêter la détection' : 'Lancer la détection'}
             </Text>
@@ -547,7 +570,7 @@ export default function DetectionScreen({ route, navigation }) {
           <View style={styles.summaryCard}>
             {isQueenConfirmed && (
               <View style={[styles.summaryRow, styles.confirmedQueenRow]}>
-                <Feather name="shield" size={16} color="#FFD700" style={{ marginRight: s(4) }} />
+                <Feather name="shield" size={16} color={Colors.secondary} style={{ marginRight: s(4) }} />
                 <Text style={[styles.summaryText, styles.confirmedQueenText]}>
                   Reine confirmée (Détection stable)
                 </Text>
@@ -578,30 +601,36 @@ export default function DetectionScreen({ route, navigation }) {
  * Works on Expo Web (canvas) and on native via Image/Canvas polyfill.
  */
 async function jpegBase64ToFloat32(b64, targetSize) {
-  return new Promise((resolve, reject) => {
-    try {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width  = targetSize;
-        canvas.height = targetSize;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, targetSize, targetSize);
-        const imgData = ctx.getImageData(0, 0, targetSize, targetSize).data;
-        const float32 = new Float32Array(3 * targetSize * targetSize);
-        for (let i = 0; i < targetSize * targetSize; i++) {
-          float32[i]                           = imgData[i * 4]     / 255;  // R
-          float32[i + targetSize * targetSize] = imgData[i * 4 + 1] / 255;  // G
-          float32[i + 2 * targetSize * targetSize] = imgData[i * 4 + 2] / 255;  // B
-        }
-        resolve(float32);
-      };
-      img.onerror = reject;
-      img.src = `data:image/jpeg;base64,${b64}`;
-    } catch (e) {
-      reject(e);
-    }
-  });
+  if (Platform.OS === 'web' && typeof document !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      try {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = targetSize;
+          canvas.height = targetSize;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, targetSize, targetSize);
+          const imgData = ctx.getImageData(0, 0, targetSize, targetSize).data;
+          const float32 = new Float32Array(3 * targetSize * targetSize);
+          for (let i = 0; i < targetSize * targetSize; i++) {
+            float32[i] = imgData[i * 4] / 255;  // R
+            float32[i + targetSize * targetSize] = imgData[i * 4 + 1] / 255;  // G
+            float32[i + 2 * targetSize * targetSize] = imgData[i * 4 + 2] / 255;  // B
+          }
+          resolve(float32);
+        };
+        img.onerror = reject;
+        img.src = `data:image/jpeg;base64,${b64}`;
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  // Native mobile (Android/iOS): properly decode the JPEG into RGB pixels.
+  // (Previously read raw JPEG bytes as pixels → the model ran on noise.)
+  return decodeJpegToSquareCHW(b64, targetSize);
 }
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
@@ -671,7 +700,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: s(14),
     fontFamily: FontFamily.bold,
-    color: '#fff',
+    color: Colors.surface,
   },
   recRow: {
     flexDirection: 'row',
@@ -683,7 +712,7 @@ const styles = StyleSheet.create({
     width: s(8),
     height: s(8),
     borderRadius: s(4),
-    backgroundColor: '#FF2D55',
+    backgroundColor: Colors.error,
   },
   recText: {
     fontSize: s(11),
@@ -708,7 +737,7 @@ const styles = StyleSheet.create({
   legendText: {
     fontSize: s(11),
     fontFamily: FontFamily.body,
-    color: '#fff',
+    color: Colors.surface,
   },
   bottomBar: {
     position: 'absolute',
@@ -729,7 +758,7 @@ const styles = StyleSheet.create({
   loadingText: {
     fontSize: s(14),
     fontFamily: FontFamily.body,
-    color: '#fff',
+    color: Colors.surface,
   },
   startBtn: {
     flexDirection: 'row',
@@ -749,7 +778,7 @@ const styles = StyleSheet.create({
     color: Colors.onPrimary,
   },
   stopBtnText: {
-    color: '#fff',
+    color: Colors.surface,
   },
   summaryCard: {
     backgroundColor: 'rgba(0,0,0,0.7)',
@@ -772,17 +801,17 @@ const styles = StyleSheet.create({
     paddingVertical: s(6),
     borderRadius: s(4),
     borderWidth: 1,
-    borderColor: '#FFD700',
+    borderColor: Colors.secondary,
     width: '100%',
   },
   confirmedQueenText: {
-    color: '#FFD700',
+    color: Colors.secondary,
     fontFamily: FontFamily.bold,
   },
   summaryText: {
     fontSize: s(13),
     fontFamily: FontFamily.body,
-    color: '#fff',
+    color: Colors.surface,
   },
   permText: {
     fontSize: s(16),
@@ -816,7 +845,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: s(8),
   },
-  
+
   /* Grid Layout (Queen Place Mode) */
   gridLineV: {
     position: 'absolute',
@@ -838,7 +867,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     backgroundColor: 'rgba(255, 149, 0, 0.25)',
     borderWidth: 1.5,
-    borderColor: '#FF9500',
+    borderColor: Colors.secondary,
   },
   gridLabel: {
     position: 'absolute',
@@ -923,7 +952,7 @@ const styles = StyleSheet.create({
   frameStatValue: {
     fontSize: s(12),
     fontFamily: FontFamily.bold,
-    color: '#fff',
+    color: Colors.surface,
   },
   progressBarBg: {
     height: s(6),
@@ -966,7 +995,7 @@ const styles = StyleSheet.create({
   compValue: {
     fontSize: s(11),
     fontFamily: FontFamily.bold,
-    color: '#fff',
+    color: Colors.surface,
   },
   compBarBg: {
     height: s(4),

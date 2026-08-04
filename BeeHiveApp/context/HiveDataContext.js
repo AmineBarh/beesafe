@@ -1,4 +1,4 @@
-import React, { createContext, useContext } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 import { useHiveStream } from './MqttContext';
 
 const HiveDataContext = createContext();
@@ -14,10 +14,12 @@ export const useHiveData = () => {
 export const HiveDataProvider = ({ children }) => {
   const { hiveData: mqttData } = useHiveStream();
 
-  // Map stream data to the format UI expects
-  const transformedData = Object.keys(mqttData).reduce((acc, nodeId) => {
+  // Map stream data to the format UI expects.
+  // Memoized on mqttData so the provider value keeps a stable identity between
+  // stream ticks that don't change data — prevents every consumer re-rendering.
+  const transformedData = useMemo(() => Object.keys(mqttData).reduce((acc, nodeId) => {
     const hive = mqttData[nodeId];
-    
+
     acc[nodeId] = {
       temperature: { 
         current: hive.temperature?.current !== undefined ? `${hive.temperature.current}°C` : '--',
@@ -45,10 +47,12 @@ export const HiveDataProvider = ({ children }) => {
       lastUpdated: hive.lastUpdated,
     };
     return acc;
-  }, {});
+  }, {}), [mqttData]);
+
+  const value = useMemo(() => ({ hiveData: transformedData }), [transformedData]);
 
   return (
-    <HiveDataContext.Provider value={{ hiveData: transformedData }}>
+    <HiveDataContext.Provider value={value}>
       {children}
     </HiveDataContext.Provider>
   );

@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useFonts, DMSans_400Regular, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
 import { s } from '../src/utils/scaling';
+import { Colors } from '../src/theme';
 import { useHiveData } from '../context/HiveDataContext';
 import SideNav from '../components/navigation/SideNav';
 import InterventionsView from '../components/interventions/InterventionsView';
@@ -91,7 +92,7 @@ export default function InterventionScreen({ route, navigation }) {
       <StatusBar style="light" />
 
       <ImageBackground
-        source={backgroundImage ? { uri: backgroundImage } : require('../assets/hive_bg.png')}
+        source={backgroundImage ? { uri: backgroundImage } : require('../assets/hive_bg.jpg')}
         style={styles.background}
         resizeMode="cover"
       >
@@ -101,7 +102,7 @@ export default function InterventionScreen({ route, navigation }) {
           {/* Header */}
           <View style={styles.header}>
             <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
-              <Ionicons name="arrow-back" size={20} color="#1a1a1a" />
+              <Ionicons name="arrow-back" size={20} color={Colors.onSurface} />
               <Text style={styles.backButtonText}>Précédent</Text>
             </TouchableOpacity>
 
@@ -154,12 +155,12 @@ const styles = StyleSheet.create({
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#fff',
+    backgroundColor: Colors.surface,
     paddingVertical: s(10),
     paddingHorizontal: s(20),
     borderRadius: s(30),
   },
-  backButtonText: { fontFamily: 'DMSans_700Bold', marginLeft: s(6), color: '#1a1a1a', fontSize: s(14) },
+  backButtonText: { fontFamily: 'DMSans_700Bold', marginLeft: s(6), color: Colors.onSurface, fontSize: s(14) },
   infoPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -168,11 +169,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: s(22),
     borderRadius: s(40)
   },
-  pillAge: { color: '#fff', fontSize: s(18), fontFamily: 'DMSans_700Bold' },
+  pillAge: { color: Colors.surface, fontSize: s(18), fontFamily: 'DMSans_700Bold' },
   pillSep: { color: 'rgba(255,255,255,0.4)', fontSize: s(18) },
-  pillTemp: { color: '#fff', fontSize: s(20), fontFamily: 'DMSans_700Bold' },
+  pillTemp: { color: Colors.surface, fontSize: s(20), fontFamily: 'DMSans_700Bold' },
   pillCondition: { color: 'rgba(255,255,255,0.85)', fontSize: s(14), fontFamily: 'DMSans_400Regular' },
   mainLayout: { flex: 1, flexDirection: 'row' },
-  changePhotoText: { color: '#fff', fontSize: s(13), fontFamily: 'DMSans_400Regular' },
+  changePhotoText: { color: Colors.surface, fontSize: s(13), fontFamily: 'DMSans_400Regular' },
   rightZone: { width: '60%', flex: 1, paddingHorizontal: s(12), paddingBottom: s(16) },
 });

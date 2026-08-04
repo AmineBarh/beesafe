@@ -542,6 +542,22 @@ export function useVoiceInspection(setters) {
   const burstTextRef = useRef('');
   const interimBufferRef = useRef('');
   const currentSectionHintRef = useRef(null);
+  const silenceTimerRef = useRef(null);
+  const shouldRestartRef = useRef(false); // true = OS ended mid-pause; auto-relaunch
+  const SILENCE_MS = 5000; // stop after 5s of no new speech
+
+  // Stop the mic if the modal/screen using this hook unmounts (form closed,
+  // navigated away, app backgrounded → parent unmounts).
+  useEffect(() => {
+    return () => {
+      shouldRestartRef.current = false;
+      if (silenceTimerRef.current) { clearTimeout(silenceTimerRef.current); silenceTimerRef.current = null; }
+      if (listeningRef.current) {
+        try { ExpoSpeechRecognitionModule.abort(); } catch (_) {}
+        listeningRef.current = false;
+      }
+    };
+  }, []);
 
   // ── Offline detection ──────────────────────────────────────────────────────
   //
@@ -723,6 +739,17 @@ export function useVoiceInspection(setters) {
 
     if (transcript && !isFillerOnly) {
       interimBufferRef.current = transcript;
+      // Any real speech resets the silence countdown. While the timer is
+      // armed we WANT to auto-restart if the OS ends the session mid-pause.
+      shouldRestartRef.current = true;
+      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = setTimeout(() => {
+        shouldRestartRef.current = false;
+        silenceTimerRef.current = null;
+        if (listeningRef.current) {
+          try { ExpoSpeechRecognitionModule.stop(); } catch (_) {}
+        }
+      }, SILENCE_MS);
     }
 
     // Update live preview
@@ -749,7 +776,7 @@ export function useVoiceInspection(setters) {
   useSpeechRecognitionEvent('end', () => {
     if (!listeningRef.current) return;
 
-    // Flush any remaining interim buffer
+    // Flush any remaining interim buffer into the burst text
     const leftover = interimBufferRef.current.trim();
     if (leftover) {
       const norm = normalize(leftover);
@@ -761,7 +788,43 @@ export function useVoiceInspection(setters) {
       interimBufferRef.current = '';
     }
 
-    // ── Burst mode: commit segment and do NOT restart ────────────────────────
+    // ── Auto-restart path ─────────────────────────────────────────────────────
+    // On iOS (and some Android OEMs) the OS ends the recognizer after every
+    // pause, even in continuous mode. If our silence timer hasn't fired yet,
+    // the user still intends to keep dictating — so relaunch a session and
+    // keep accumulating into the same burst. Any audio spoken during the
+    // hand-off gap is unrecoverable (STT stack isn't listening), so we make
+    // the gap as small as possible (a microtask, not a timer).
+    if (shouldRestartRef.current && silenceTimerRef.current) {
+      // Do NOT flip shouldRestartRef here — keep it true so another premature
+      // OS end during the fresh session is also caught. It only turns false
+      // when the silence timer legitimately fires.
+      Promise.resolve().then(() => {
+        if (!listeningRef.current) return;
+        try {
+          ExpoSpeechRecognitionModule.start({
+            lang: 'fr-FR',
+            interimResults: true,
+            continuous: true,
+            maxAlternatives: 1,
+            requiresOnDeviceRecognition: false,
+            addsPunctuation: true,
+            androidIntentOptions: {
+              EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 30000,
+              EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS: 30000,
+              EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS: 1500,
+            },
+          });
+        } catch (e) {
+          console.warn('[Voice] auto-restart failed:', e?.message);
+          listeningRef.current = false;
+          setStatus('idle');
+        }
+      });
+      return; // don't commit segment yet — we're still listening
+    }
+
+    // ── Final stop path: commit the burst as one segment ─────────────────────
     const text = burstTextRef.current.trim();
     if (text) {
       const newSegment = {
@@ -777,6 +840,8 @@ export function useVoiceInspection(setters) {
     interimBufferRef.current = '';
     currentSectionHintRef.current = null;
     listeningRef.current = false;
+    shouldRestartRef.current = false;
+    if (silenceTimerRef.current) { clearTimeout(silenceTimerRef.current); silenceTimerRef.current = null; }
     setStatus('idle');
     setCurrentTranscript('');
   });
@@ -792,6 +857,7 @@ export function useVoiceInspection(setters) {
     }
 
     try { ExpoSpeechRecognitionModule.abort(); } catch (_) {}
+    if (silenceTimerRef.current) { clearTimeout(silenceTimerRef.current); silenceTimerRef.current = null; }
     listeningRef.current = false;
     setStatus('error');
 
@@ -816,19 +882,37 @@ export function useVoiceInspection(setters) {
     interimBufferRef.current = '';
     currentSectionHintRef.current = sectionHint;
     listeningRef.current = true;
+    // Signal to the `end` handler that any early OS stop is spurious and it
+    // should relaunch the recognizer instead of committing the segment. The
+    // silence timer below is what actually decides when to end the session.
+    shouldRestartRef.current = true;
     setStatus('listening');
     setCurrentTranscript('');
+    // Silence timer: after SILENCE_MS with no real speech we truly stop.
+    // Setting shouldRestartRef=false means the next `end` event commits.
+    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+    silenceTimerRef.current = setTimeout(() => {
+      shouldRestartRef.current = false;
+      silenceTimerRef.current = null;
+      if (listeningRef.current) {
+        try { ExpoSpeechRecognitionModule.stop(); } catch (_) {}
+      }
+    }, SILENCE_MS);
     try {
       ExpoSpeechRecognitionModule.start({
         lang: 'fr-FR',
         interimResults: true,
-        continuous: false,       // burst mode: OS auto-stops on silence
+        // Continuous mode: keep listening until the user stays silent for
+        // SILENCE_MS (our own timer, reset on every result), or Stop is
+        // pressed, or the modal closes. The Android silence-length knobs are
+        // pushed above SILENCE_MS so the OS never cuts us off first.
+        continuous: true,
         maxAlternatives: 1,
         requiresOnDeviceRecognition: false,
         addsPunctuation: true,
         androidIntentOptions: {
-          EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 3000,
-          EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS: 3000,
+          EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS: 30000,
+          EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS: 30000,
           EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS: 1500,
         }
       });
@@ -843,8 +927,11 @@ export function useVoiceInspection(setters) {
   /** Manually abort the current burst (e.g. from a Stop button). */
   const stopBurst = useCallback(() => {
     if (!listeningRef.current) return;
-    // abort() will trigger the 'end' event handler which commits the segment
-    try { ExpoSpeechRecognitionModule.abort(); } catch (_) {}
+    shouldRestartRef.current = false;
+    if (silenceTimerRef.current) { clearTimeout(silenceTimerRef.current); silenceTimerRef.current = null; }
+    // stop() drains pending results; abort() drops them. We want the last words
+    // saved, so use stop() — it still triggers the 'end' handler.
+    try { ExpoSpeechRecognitionModule.stop(); } catch (_) {}
   }, []);
 
   /** Edit a segment's text by ID. */
@@ -865,10 +952,16 @@ export function useVoiceInspection(setters) {
   }, []);
 
   /**
-   * Join all segments → run extractFieldsFromText → call form setters.
+   * Join all segments → understand them → fill the form.
+   *
+   * Primary path: the backend LLM (/api/voice/parse) turns FREE speech into
+   * structured fields — robust to any phrasing. Fallback path: the on-device
+   * regex parser (extractFieldsFromText), used when offline or if the LLM is
+   * unavailable, so voice-fill always works.
+   *
    * Returns the detected fields object for UI feedback.
    */
-  const applyToForm = useCallback(() => {
+  const applyToForm = useCallback(async () => {
     const joined = segments.map((seg) => seg.text).join('. ');
     if (!joined.trim()) return {};
 
@@ -876,7 +969,34 @@ export function useVoiceInspection(setters) {
     filledRef.current = new Map();
     notesSetRef.current = new Set();
 
-    const detected = extractFieldsFromText(joined);
+    let detected = null;
+
+    // 1) Try the backend LLM (free-speech understanding).
+    try {
+      const { apiFetch } = require('../src/api');
+      const resp = await apiFetch('/voice/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: joined }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.fields && Object.keys(data.fields).length > 0) {
+          detected = data.fields;
+        } else if (data && data.fields) {
+          detected = {}; // LLM ran but found nothing → don't fall back and double-parse
+        }
+      }
+      // Non-ok (503 not configured / 502 error) → detected stays null → fallback.
+    } catch (err) {
+      console.warn('[Voice] LLM parse failed, using on-device parser:', err.message);
+    }
+
+    // 2) Fallback: on-device regex parser (offline / LLM unavailable).
+    if (detected === null) {
+      detected = extractFieldsFromText(joined);
+    }
+
     if (Object.keys(detected).length > 0) {
       applyFields(detected);
     }

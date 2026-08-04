@@ -1,19 +1,19 @@
 /**
  * FrameAnalysisScreen.js
  *
- * On-device beehive frame analysis using YOLOv11s ONNX model.
- * Model input: 1280×1280, output: (1, 10, 33600) = [4 bbox + 6 classes] × anchors.
+ * On-device beehive frame analysis using the two-stage cell pipeline:
+ *   Stage 1: stage1_heatmap.onnx — tile-based cell-center detector (U-Net)
+ *   Stage 2: stage2_classifier.onnx — cell-type classifier (small CNN)
  *
- * 6 classes (fixed order):
- *   0 CappedHoneyCell
- *   1 CappedWorkerBroodCell
- *   2 PollenCell
- *   3 UncappedNectarCell
- *   4 UncappedWorkerLarvaCell
- *   5 BeeHiveFrame  ← region of interest, not a cell
+ * 6 cell classes (drop Background):
+ *   0 CappedHoney
+ *   1 CappedWorkerBrood
+ *   2 EmptyComb
+ *   3 Pollen
+ *   4 UncappedNectar
+ *   5 UncappedWorkerLarva
  *
- * Drop model at: assets/frame_model.onnx
- * Drop calibration at: assets/calibration.json
+ * Results are ephemeral — no persistence. Leaving the screen discards everything.
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -30,214 +30,38 @@ import {
   Switch,
   Platform,
 } from 'react-native';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { s } from '../src/utils/scaling';
 import { Colors, FontFamily, Radius, Spacing } from '../src/theme';
+import { decodeJpegToCHW } from '../src/utils/jpegDecode';
 import { useHiveStream } from '../context/MqttContext';
 import {
   saveAnalysis,
   detectStagnation,
 } from '../src/services/frameAnalysisHistory';
+import {
+  loadModels,
+  modelsReady,
+  analyzeFrame,
+  CELL_NAMES,
+  CELL_LABELS_FR,
+  CELL_COLORS,
+} from '../src/services/framePipeline';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const FRAME_CLASS_NAMES = [
-  'CappedHoneyCell',
-  'CappedWorkerBroodCell',
-  'PollenCell',
-  'UncappedNectarCell',
-  'UncappedWorkerLarvaCell',
-  'BeeHiveFrame',
-];
-
-const FRAME_CLASS_LABELS_FR = [
-  'Miel operculé',
-  'Couvain operculé',
-  'Pollen',
-  'Nectar non-operculé',
-  'Larve ouvrière',
-  'Cadre (ROI)',
-];
-
-const FRAME_COLORS = [
-  '#FFD700', // CappedHoneyCell — amber
-  '#FF6B35', // CappedWorkerBroodCell — orange-red
-  '#A8D5A2', // PollenCell — sage green
-  '#87CEEB', // UncappedNectarCell — sky blue
-  '#DDA0DD', // UncappedWorkerLarvaCell — plum
-  '#00FF88', // BeeHiveFrame — neon green (not shown as a cell)
-];
-
-const MODEL_INPUT_SIZE = 1280;
-const IOU_THRESHOLD = 0.45;
 // MQTT temperature is considered stale if older than 15 minutes
 const MQTT_STALENESS_MS = 15 * 60 * 1000;
 
-// ── Calibration loader ────────────────────────────────────────────────────────
-
-let _calibration = null;
-function getCalibration() {
-  if (!_calibration) {
-    _calibration = require('../assets/calibration.json');
-  }
-  return _calibration;
-}
-
-// ── Post-processor ────────────────────────────────────────────────────────────
+// ── Brood layout analysis ─────────────────────────────────────────────────────
 
 /**
- * Decode YOLOv11 ONNX output tensor and apply per-class confidence thresholds.
- *
- * Output shape: (1, 10, N_anchors) = transposed [4 bbox + 6 classes] × anchors.
- * YOLOv11 has NO objectness score — class confidence IS the final score.
- * With simplify=True + opset 12 export, sigmoid is already baked in.
- *
- * Per-class filtering: keep only if score >= calibration.thresholds[className].
- * Falls back to calibration.floor_conf if a class isn't listed.
- */
-function postProcessFrame(outputData, calibration) {
-  const numClasses = 6;
-  const numAnchors = outputData.length / (4 + numClasses);
-  const stride = Math.round(numAnchors);
-  const detections = [];
-
-  for (let i = 0; i < stride; i++) {
-    const cx = outputData[0 * stride + i];
-    const cy = outputData[1 * stride + i];
-    const w  = outputData[2 * stride + i];
-    const h  = outputData[3 * stride + i];
-
-    let bestScore = -1;
-    let bestClass = -1;
-    for (let c = 0; c < numClasses; c++) {
-      const score = outputData[(4 + c) * stride + i];
-      if (score > bestScore) { bestScore = score; bestClass = c; }
-    }
-
-    if (bestClass === -1) continue;
-
-    const className = FRAME_CLASS_NAMES[bestClass];
-    const threshold = calibration.thresholds[className] ?? calibration.floor_conf;
-
-    if (bestScore < threshold) continue;
-
-    // Convert from model coords to normalized 0–1 image coords
-    const x1 = Math.max(0, (cx - w / 2) / MODEL_INPUT_SIZE);
-    const y1 = Math.max(0, (cy - h / 2) / MODEL_INPUT_SIZE);
-    const x2 = Math.min(1, (cx + w / 2) / MODEL_INPUT_SIZE);
-    const y2 = Math.min(1, (cy + h / 2) / MODEL_INPUT_SIZE);
-
-    detections.push({ classId: bestClass, score: bestScore, x1, y1, x2, y2 });
-  }
-
-  return nms(detections, IOU_THRESHOLD);
-}
-
-function iou(a, b) {
-  const ix1 = Math.max(a.x1, b.x1);
-  const iy1 = Math.max(a.y1, b.y1);
-  const ix2 = Math.min(a.x2, b.x2);
-  const iy2 = Math.min(a.y2, b.y2);
-  if (ix2 <= ix1 || iy2 <= iy1) return 0;
-  const inter = (ix2 - ix1) * (iy2 - iy1);
-  const aA = (a.x2 - a.x1) * (a.y2 - a.y1);
-  const bA = (b.x2 - b.x1) * (b.y2 - b.y1);
-  return inter / (aA + bA - inter);
-}
-
-function nms(dets, thresh) {
-  dets.sort((a, b) => b.score - a.score);
-  const kept = [];
-  const sup = new Set();
-  for (let i = 0; i < dets.length; i++) {
-    if (sup.has(i)) continue;
-    kept.push(dets[i]);
-    for (let j = i + 1; j < dets.length; j++) {
-      if (iou(dets[i], dets[j]) > thresh) sup.add(j);
-    }
-  }
-  return kept;
-}
-
-// ── ROI extraction ────────────────────────────────────────────────────────────
-
-/**
- * Extract the highest-confidence BeeHiveFrame box (class 5) as the region of interest.
- * Returns null if no frame box was detected.
- */
-function extractROI(detections) {
-  const frames = detections.filter(d => d.classId === 5);
-  if (frames.length === 0) return null;
-  frames.sort((a, b) => b.score - a.score);
-  return frames[0];
-}
-
-/**
- * Filter cell detections to only those whose center falls inside the ROI.
- */
-function filterByROI(detections, roi) {
-  if (!roi) return detections.filter(d => d.classId !== 5);
-  return detections.filter(d => {
-    if (d.classId === 5) return false;
-    const cx = (d.x1 + d.x2) / 2;
-    const cy = (d.y1 + d.y2) / 2;
-    return cx >= roi.x1 && cx <= roi.x2 && cy >= roi.y1 && cy <= roi.y2;
-  });
-}
-
-// ── Counts & calibration factors ─────────────────────────────────────────────
-
-/**
- * Compute raw counts and calibrated counts per class.
- * calibrated_count = round(raw_count × factors[className])
- */
-function computeCounts(cells, calibration) {
-  const raw = {};
-  const calibrated = {};
-
-  FRAME_CLASS_NAMES.slice(0, 5).forEach(name => { raw[name] = 0; });
-
-  cells.forEach(d => {
-    const name = FRAME_CLASS_NAMES[d.classId];
-    if (name && d.classId < 5) raw[name] = (raw[name] || 0) + 1;
-  });
-
-  Object.keys(raw).forEach(name => {
-    const factor = calibration.factors[name] ?? 1.0;
-    calibrated[name] = Math.round(raw[name] * factor);
-  });
-
-  return { raw, calibrated };
-}
-
-/**
- * Compute percentages of visible cells (each class / total cells × 100).
- * Also compute functional groupings.
- */
-function computePercentages(calibrated) {
-  const total = Object.values(calibrated).reduce((s, v) => s + v, 0);
-  if (total === 0) return { total: 0, perClass: {}, brood_total: 0, reserves_total: 0, pollen_total: 0 };
-
-  const perClass = {};
-  Object.keys(calibrated).forEach(name => {
-    perClass[name] = parseFloat(((calibrated[name] / total) * 100).toFixed(1));
-  });
-
-  const brood_total = (perClass['CappedWorkerBroodCell'] || 0) + (perClass['UncappedWorkerLarvaCell'] || 0);
-  const reserves_total = (perClass['CappedHoneyCell'] || 0) + (perClass['UncappedNectarCell'] || 0);
-  const pollen_total = perClass['PollenCell'] || 0;
-
-  return { total, perClass, brood_total, reserves_total, pollen_total };
-}
-
-// ── Spatial brood layout ──────────────────────────────────────────────────────
-
-/**
- * Compute spatial brood layout metrics from cell detection centers,
- * normalized to the ROI bounding box (0–1 within the frame).
+ * Compute spatial brood layout metrics from cell centers (full-image pixels).
+ * Normalizes to 0–1 using image dimensions.
  *
  * Returns:
  *   brood_centroid: {x, y}
@@ -246,25 +70,18 @@ function computePercentages(calibrated) {
  *   largest_brood_component_share: fraction of brood cells in the biggest blob
  *   brood_dispersion: normalized std dev of distances to centroid
  *   layout_flag: 'compact' | 'scattered'
- *   radial_zones: { brood_mean_r, pollen_mean_r, honey_mean_r }
  */
-function computeBroodLayout(cells, roi) {
-  // Normalize cell centers to ROI space (0–1)
-  const roiW = roi ? (roi.x2 - roi.x1) : 1;
-  const roiH = roi ? (roi.y2 - roi.y1) : 1;
-  const roiX = roi ? roi.x1 : 0;
-  const roiY = roi ? roi.y1 : 0;
+function computeBroodLayout(centers, imgW, imgH) {
+  // Normalize to 0–1
+  const normed = centers.map(c => ({
+    x: c.x / imgW,
+    y: c.y / imgH,
+    cls: c.cls,
+  }));
 
-  const normalize = (det) => ({
-    x: ((det.x1 + det.x2) / 2 - roiX) / roiW,
-    y: ((det.y1 + det.y2) / 2 - roiY) / roiH,
-    classId: det.classId,
-  });
-
-  const normed = cells.map(normalize);
-  const broodCells = normed.filter(c => c.classId === 1 || c.classId === 4);
-  const pollenCells = normed.filter(c => c.classId === 2);
-  const honeyCells = normed.filter(c => c.classId === 0 || c.classId === 3);
+  const broodCells = normed.filter(c => c.cls === 1 || c.cls === 5); // CappedWorkerBrood or UncappedWorkerLarva
+  const pollenCells = normed.filter(c => c.cls === 3);
+  const honeyCells = normed.filter(c => c.cls === 0 || c.cls === 4); // CappedHoney or UncappedNectar
 
   if (broodCells.length === 0) {
     return {
@@ -275,18 +92,19 @@ function computeBroodLayout(cells, roi) {
       brood_dispersion: 1.0,
       layout_flag: 'scattered',
       radial_zones: { brood_mean_r: null, pollen_mean_r: null, honey_mean_r: null },
+      spatial: null,
     };
   }
 
   // Centroid
-  const cx = broodCells.reduce((s, c) => s + c.x, 0) / broodCells.length;
-  const cy = broodCells.reduce((s, c) => s + c.y, 0) / broodCells.length;
+  const cx = broodCells.reduce((sum, c) => sum + c.x, 0) / broodCells.length;
+  const cy = broodCells.reduce((sum, c) => sum + c.y, 0) / broodCells.length;
 
   // Distance to frame center (0.5, 0.5)
   const distToCenter = Math.sqrt((cx - 0.5) ** 2 + (cy - 0.5) ** 2);
 
   // Connected components via grid rasterization + BFS
-  const GRID = 30; // 30×30 grid
+  const GRID = 30;
   const grid = Array.from({ length: GRID }, () => new Array(GRID).fill(false));
   broodCells.forEach(c => {
     const gx = Math.min(GRID - 1, Math.max(0, Math.floor(c.x * GRID)));
@@ -300,14 +118,12 @@ function computeBroodLayout(cells, roi) {
   for (let r = 0; r < GRID; r++) {
     for (let col = 0; col < GRID; col++) {
       if (grid[r][col] && !visited[r][col]) {
-        // BFS from this cell
         const queue = [[r, col]];
         visited[r][col] = true;
         let size = 0;
         while (queue.length > 0) {
           const [cr, cc] = queue.shift();
           size++;
-          // 8-connected neighbors
           for (let dr = -1; dr <= 1; dr++) {
             for (let dc = -1; dc <= 1; dc++) {
               if (dr === 0 && dc === 0) continue;
@@ -326,23 +142,84 @@ function computeBroodLayout(cells, roi) {
   }
 
   const numComponents = componentSizes.length;
-  const totalGridCells = componentSizes.reduce((s, v) => s + v, 0) || 1;
+  const totalGridCells = componentSizes.reduce((sum, v) => sum + v, 0) || 1;
   const largestShare = numComponents > 0 ? (Math.max(...componentSizes) / totalGridCells) : 0;
 
-  // Dispersion: mean distance of brood cells from centroid
+  // Dispersion
   const distances = broodCells.map(c => Math.sqrt((c.x - cx) ** 2 + (c.y - cy) ** 2));
-  const meanDist = distances.reduce((s, d) => s + d, 0) / distances.length;
-  const variance = distances.reduce((s, d) => s + (d - meanDist) ** 2, 0) / distances.length;
+  const meanDist = distances.reduce((sum, d) => sum + d, 0) / distances.length;
+  const variance = distances.reduce((sum, d) => sum + (d - meanDist) ** 2, 0) / distances.length;
   const dispersion = Math.sqrt(variance);
 
   // Layout flag
   const isCompact = numComponents <= 2 && largestShare > 0.6 && dispersion < 0.18 && distToCenter < 0.25;
   const layout_flag = isCompact ? 'compact' : 'scattered';
 
-  // Radial zones (mean radius from brood centroid for each group)
+  // Radial zones
   const meanRadius = (group) => {
     if (group.length === 0) return null;
-    return group.reduce((s, c) => s + Math.sqrt((c.x - cx) ** 2 + (c.y - cy) ** 2), 0) / group.length;
+    return group.reduce((sum, c) => sum + Math.sqrt((c.x - cx) ** 2 + (c.y - cy) ** 2), 0) / group.length;
+  };
+  const bR = meanRadius(broodCells);
+  const pR = meanRadius(pollenCells);
+  const hR = meanRadius(honeyCells);
+
+  // ── Named spatial metrics: Centrage · Compacité · Zonation · Étendue ────────
+  // Each is a 0–1 score (higher = healthier brood-nest organization).
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+
+  // Grid bounding box of occupied brood cells (for solidity / fill ratio)
+  let gMinR = GRID, gMaxR = -1, gMinC = GRID, gMaxC = -1;
+  for (let r = 0; r < GRID; r++) {
+    for (let col = 0; col < GRID; col++) {
+      if (grid[r][col]) {
+        if (r < gMinR) gMinR = r;
+        if (r > gMaxR) gMaxR = r;
+        if (col < gMinC) gMinC = col;
+        if (col > gMaxC) gMaxC = col;
+      }
+    }
+  }
+  const gridBboxArea = (gMaxR >= gMinR && gMaxC >= gMinC)
+    ? (gMaxR - gMinR + 1) * (gMaxC - gMinC + 1)
+    : 1;
+  const occupiedGridCells = totalGridCells; // sum of connected-component sizes
+
+  // Centrage — brood centroid proximity to frame center (0.5, 0.5).
+  //   dist 0 → 1.0 ; dist ≥ 0.5 (half a frame off-center) → 0.
+  const centrage = clamp01(1 - distToCenter / 0.5);
+
+  // Étendue — how much of the comb the brood spans (grid occupancy).
+  //   ~35% of the grid occupied is treated as a full, strong brood nest.
+  const extentFraction = occupiedGridCells / (GRID * GRID);
+  const etendue = clamp01(extentFraction / 0.35);
+
+  // Compacité — solidity: does the brood fill its own region without holes,
+  //   as a single blob? fillRatio (occupied / bounding-box) + largest-blob share.
+  const fillRatio = clamp01(occupiedGridCells / gridBboxArea);
+  const compacite = clamp01(0.6 * fillRatio + 0.4 * largestShare);
+
+  // Zonation — concentric ordering brood → pollen → honey (radial means).
+  //   Fraction of the expected orderings that actually hold.
+  const zonChecks = [];
+  if (pR != null) zonChecks.push(bR < pR ? 1 : 0);            // brood inside pollen ring
+  if (hR != null) zonChecks.push(bR < hR ? 1 : 0);            // brood inside honey arc
+  if (pR != null && hR != null) zonChecks.push(pR < hR ? 1 : 0); // pollen between the two
+  const zonation = zonChecks.length
+    ? zonChecks.reduce((a, b) => a + b, 0) / zonChecks.length
+    : null;
+
+  const spatial = {
+    centrage: parseFloat(centrage.toFixed(3)),
+    compacite: parseFloat(compacite.toFixed(3)),
+    zonation: zonation != null ? parseFloat(zonation.toFixed(3)) : null,
+    etendue: parseFloat(etendue.toFixed(3)),
+    raw: {
+      dist_to_center: parseFloat(distToCenter.toFixed(3)),
+      fill_ratio: parseFloat(fillRatio.toFixed(3)),
+      largest_component_share: parseFloat(largestShare.toFixed(3)),
+      extent_fraction: parseFloat(extentFraction.toFixed(3)),
+    },
   };
 
   return {
@@ -353,10 +230,11 @@ function computeBroodLayout(cells, roi) {
     brood_dispersion: parseFloat(dispersion.toFixed(3)),
     layout_flag,
     radial_zones: {
-      brood_mean_r: meanRadius(broodCells) !== null ? parseFloat(meanRadius(broodCells).toFixed(3)) : null,
-      pollen_mean_r: meanRadius(pollenCells) !== null ? parseFloat(meanRadius(pollenCells).toFixed(3)) : null,
-      honey_mean_r: meanRadius(honeyCells) !== null ? parseFloat(meanRadius(honeyCells).toFixed(3)) : null,
+      brood_mean_r: bR !== null ? parseFloat(bR.toFixed(3)) : null,
+      pollen_mean_r: pR !== null ? parseFloat(pR.toFixed(3)) : null,
+      honey_mean_r: hR !== null ? parseFloat(hR.toFixed(3)) : null,
     },
+    spatial,
   };
 }
 
@@ -367,21 +245,18 @@ function computeBroodLayout(cells, roi) {
  * Returns { state, signals, diagnosis_ready }
  *
  * External inputs expected: { temperature, colony_weak, eggs_observed, stagnation }
- * temperature: number (°C) or null
- * colony_weak, eggs_observed, stagnation: boolean
  */
-function runDiagnosis(percentages, layout, external) {
+function runDiagnosis(composition, layout, external) {
   const { temperature, colony_weak, eggs_observed, stagnation } = external;
 
-  // Cannot diagnose without key external inputs
   const diagnosis_ready = temperature !== null && colony_weak !== null;
   if (!diagnosis_ready) {
     return { state: 'Diagnostic en attente', signals: ['Fournir la température et l\'évaluation de la force de la colonie.'], diagnosis_ready: false };
   }
 
   const signals = [];
-  const brood_pct = percentages.brood_total;
-  const has_larvae = (percentages.perClass?.['UncappedWorkerLarvaCell'] ?? 0) > 1;
+  const brood_pct = (composition['CappedWorkerBrood'] || 0) + (composition['UncappedWorkerLarva'] || 0);
+  const has_larvae = (composition['UncappedWorkerLarva'] || 0) > 1;
   const temp_low = temperature !== null && temperature < 33;
 
   // ── Reine à remérer: very low brood + no eggs + stagnation ──────────────
@@ -400,7 +275,7 @@ function runDiagnosis(percentages, layout, external) {
     return { state: 'Couvain refroidi', signals, diagnosis_ready: true };
   }
 
-  // ── Reine insuffisante: low brood + scattered + few larvae + not weak + temp normal ──
+  // ── Reine insuffisante: low brood + scattered + few larvae + not weak ───
   if (brood_pct < 20 && layout.layout_flag === 'scattered' && !has_larvae && !colony_weak && !temp_low) {
     signals.push(`Couvain insuffisant (${brood_pct.toFixed(1)}%)`);
     signals.push('Disposition dispersée — ponte irrégulière');
@@ -418,7 +293,6 @@ function runDiagnosis(percentages, layout, external) {
 // ── Camera guide overlay ──────────────────────────────────────────────────────
 
 function CameraGuideOverlay({ screenW, screenH }) {
-  // Frame aspect ratio for a Dadant/Langstroth frame ≈ 1.6:1 (width:height)
   const RATIO = 1.6;
   const padding = s(32);
   const guideW = screenW - padding * 2;
@@ -486,7 +360,7 @@ const guide = StyleSheet.create({
 
 // ── Result card components ────────────────────────────────────────────────────
 
-function ClassBar({ name, labelFr, count, pct, color, reliable }) {
+function ClassBar({ labelFr, pct, color }) {
   const barPct = Math.min(100, pct);
   return (
     <View style={result.classRow}>
@@ -494,19 +368,40 @@ function ClassBar({ name, labelFr, count, pct, color, reliable }) {
       <View style={result.classInfo}>
         <View style={result.classHeader}>
           <Text style={result.classLabel}>{labelFr}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: s(6) }}>
-            {!reliable && (
-              <View style={result.unreliableBadge}>
-                <Text style={result.unreliableBadgeText}>⚠ faible confiance</Text>
-              </View>
-            )}
-            <Text style={result.classCount}>{count} ({pct.toFixed(1)}%)</Text>
-          </View>
+          <Text style={result.classCount}>{pct}%</Text>
         </View>
         <View style={result.barBg}>
           <View style={[result.barFill, { width: `${barPct}%`, backgroundColor: color }]} />
         </View>
       </View>
+    </View>
+  );
+}
+
+// ── Spatial metric scoring (Centrage · Compacité · Zonation · Étendue) ─────────
+
+function spatialStatus(score) {
+  if (score == null) return { label: 'N/A', color: Colors.onSurfaceVariant };
+  if (score >= 0.66) return { label: 'Bon', color: Colors.primary };
+  if (score >= 0.33) return { label: 'Moyen', color: Colors.secondary };
+  return { label: 'Mauvais', color: Colors.error };
+}
+
+function SpatialScoreBar({ label, hint, score }) {
+  const st = spatialStatus(score);
+  const pct = score == null ? 0 : Math.round(score * 100);
+  return (
+    <View style={result.spatialRow}>
+      <View style={result.spatialHeader}>
+        <Text style={result.spatialLabel}>{label}</Text>
+        <Text style={[result.spatialScore, { color: st.color }]}>
+          {score == null ? 'N/A' : `${pct}% · ${st.label}`}
+        </Text>
+      </View>
+      <View style={result.barBg}>
+        <View style={[result.barFill, { width: `${pct}%`, backgroundColor: st.color }]} />
+      </View>
+      {hint ? <Text style={result.spatialHint}>{hint}</Text> : null}
     </View>
   );
 }
@@ -568,12 +463,9 @@ export default function FrameAnalysisScreen({ route, navigation }) {
   const [phase, setPhase] = useState('camera');
   const [capturedWithGuide, setCapturedWithGuide] = useState(true);
 
-  // ── Model & calibration ─────────────────────────────────────────────────────
+  // ── Model state ─────────────────────────────────────────────────────────────
   const [modelReady, setModelReady] = useState(false);
   const [modelError, setModelError] = useState(null);
-  const sessionRef = useRef(null);
-  const calibration = getCalibration();
-  const usingPlaceholderCalibration = calibration._note?.includes('PLACEHOLDER');
 
   // ── Analysis results ────────────────────────────────────────────────────────
   const [analysisResult, setAnalysisResult] = useState(null);
@@ -604,19 +496,21 @@ export default function FrameAnalysisScreen({ route, navigation }) {
     }
   }, [nodeId, hiveData]);
 
-  // ── Load ONNX frame model ───────────────────────────────────────────────────
+  // ── Load ONNX models (two-stage pipeline) ───────────────────────────────────
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const { InferenceSession } = await import('onnxruntime-react-native');
-        // Drop your 6-class ONNX model at assets/frame_model.onnx
-        const modelAsset = require('../assets/frame_model.onnx');
-        const session = await InferenceSession.create(modelAsset, {
-          intraOpNumThreads: 8,
-          executionMode: 'sequential',
-        });
-        if (!cancelled) { sessionRef.current = session; setModelReady(true); }
+        const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient || Constants.appOwnership === 'expo';
+        if (isExpoGo) {
+          throw new Error('Les modules natifs (ONNX Runtime, ExpoMaps) nécessitent un Development Build. Utilisez "npx expo run:ios" ou le Dev Client (Expo Go ne contient pas ONNX Runtime).');
+        }
+        if (Platform.OS === 'web') {
+          throw new Error('Analyse IA disponible uniquement sur l\'application mobile (Android/iOS)');
+        }
+        const ort = await import('onnxruntime-react-native');
+        await loadModels(ort);
+        if (!cancelled) setModelReady(true);
       } catch (err) {
         console.error('[FrameAnalysis] Model load error:', err);
         if (!cancelled) setModelError(err.message);
@@ -625,107 +519,86 @@ export default function FrameAnalysisScreen({ route, navigation }) {
     return () => { cancelled = true; };
   }, []);
 
-  // ── JPEG → Float32 tensor ───────────────────────────────────────────────────
+  // ── JPEG → Float32 tensor (RGB / 255, CHW) ─────────────────────────────────
   /**
-   * Decode a base64 JPEG string into a normalized Float32Array in NCHW layout.
-   * Uses a canvas element (works in Expo Web). On native, falls back to a dummy tensor.
+   * Decode a base64 JPEG string into a normalized Float32Array in CHW layout.
+   * Returns { pixels, width, height }.
    */
-  const jpegToTensor = useCallback(async (base64, size) => {
+  const jpegToPixels = useCallback(async (base64) => {
     if (Platform.OS === 'web') {
       return new Promise((resolve) => {
         const img = new Image();
         img.onload = () => {
+          const W = img.width;
+          const H = img.height;
           const canvas = document.createElement('canvas');
-          canvas.width = size; canvas.height = size;
+          canvas.width = W; canvas.height = H;
           const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, size, size);
-          const { data } = ctx.getImageData(0, 0, size, size);
-          const float32 = new Float32Array(3 * size * size);
-          const mean = [0.485, 0.456, 0.406];
-          const std  = [0.229, 0.224, 0.225];
-          for (let i = 0; i < size * size; i++) {
-            float32[0 * size * size + i] = (data[i * 4]     / 255 - mean[0]) / std[0];
-            float32[1 * size * size + i] = (data[i * 4 + 1] / 255 - mean[1]) / std[1];
-            float32[2 * size * size + i] = (data[i * 4 + 2] / 255 - mean[2]) / std[2];
+          ctx.drawImage(img, 0, 0, W, H);
+          const { data } = ctx.getImageData(0, 0, W, H);
+          const float32 = new Float32Array(3 * W * H);
+          for (let i = 0; i < W * H; i++) {
+            float32[0 * W * H + i] = data[i * 4]     / 255.0;
+            float32[1 * W * H + i] = data[i * 4 + 1] / 255.0;
+            float32[2 * W * H + i] = data[i * 4 + 2] / 255.0;
           }
-          resolve(float32);
+          resolve({ pixels: float32, width: W, height: H });
         };
         img.src = `data:image/jpeg;base64,${base64}`;
       });
     }
-    // On Android/iOS — best-effort pixel decode from base64 bytes
-    const bytes = atob(base64);
-    const len = bytes.length;
-    const uint8 = new Uint8Array(len);
-    for (let i = 0; i < len; i++) uint8[i] = bytes.charCodeAt(i);
-    // Simplified: read raw bytes directly as grayscale, replicate to RGB.
-    // For accurate results, use a native image decoder (e.g. expo-image).
-    const total = 3 * size * size;
-    const float32 = new Float32Array(total);
-    for (let i = 0; i < size * size; i++) {
-      const pixel = (uint8[i % len]) / 255;
-      float32[0 * size * size + i] = (pixel - 0.485) / 0.229;
-      float32[1 * size * size + i] = (pixel - 0.456) / 0.224;
-      float32[2 * size * size + i] = (pixel - 0.406) / 0.225;
-    }
-    return float32;
+    // On Android/iOS — properly decode the JPEG into RGB pixels (jpeg-js).
+    // (Previously read raw JPEG bytes as grayscale with a fabricated size →
+    //  the whole analysis ran on noise.) Downscale long side to 1600px:
+    //  cells stay ~30px (in model range) but tile count drops ~4× → big speedup.
+    return decodeJpegToCHW(base64, { maxSide: 1600 });
   }, []);
 
   // ── Run full analysis pipeline ──────────────────────────────────────────────
   const runAnalysis = useCallback(async (base64, fromGuide) => {
-    if (!sessionRef.current) return;
+    if (!modelsReady()) return;
     setPhase('processing');
     setCapturedWithGuide(fromGuide);
 
     try {
-      const { Tensor } = await import('onnxruntime-react-native');
+      const { pixels, width, height } = await jpegToPixels(base64);
+      const { composition, centers, totalApprox } = await analyzeFrame(pixels, width, height);
 
-      let float32Data;
-      try {
-        float32Data = await jpegToTensor(base64, MODEL_INPUT_SIZE);
-      } catch {
-        float32Data = new Float32Array(3 * MODEL_INPUT_SIZE * MODEL_INPUT_SIZE);
-      }
+      // Compute brood layout from centers
+      const layout = computeBroodLayout(centers, width, height);
 
-      const inputTensor = new Tensor('float32', float32Data, [1, 3, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE]);
-      const feeds = { [sessionRef.current.inputNames[0]]: inputTensor };
-      const results = await sessionRef.current.run(feeds);
-      const outputTensor = results[sessionRef.current.outputNames[0]];
+      // Brood percentage for stagnation detection
+      const brood_pct = (composition['CappedWorkerBrood'] || 0) + (composition['UncappedWorkerLarva'] || 0);
+      const isStagnant = await detectStagnation(rucheId, brood_pct);
 
-      const detections = postProcessFrame(Array.from(outputTensor.data), calibration);
-      const roi = extractROI(detections);
-      const cells = filterByROI(detections, roi);
-
-      const { raw, calibrated } = computeCounts(cells, calibration);
-      const percentages = computePercentages(calibrated);
-      const layout = computeBroodLayout(cells, roi);
-
-      // Check for stagnation vs history
-      const isStagnant = await detectStagnation(rucheId, percentages.brood_total);
+      // Functional groupings
+      const reserves_pct = (composition['CappedHoney'] || 0) + (composition['UncappedNectar'] || 0);
+      const pollen_pct = composition['Pollen'] || 0;
 
       const result = {
-        schema_version: '0.1.0',
+        schema_version: '0.3.0',
         timestamp: new Date().toISOString(),
         rucheId,
         captured_with_guide: fromGuide,
-        frame: roi ? {
-          center_px: { x: ((roi.x1 + roi.x2) / 2).toFixed(3), y: ((roi.y1 + roi.y2) / 2).toFixed(3) },
-          size_px: { w: (roi.x2 - roi.x1).toFixed(3), h: (roi.y2 - roi.y1).toFixed(3) },
-        } : null,
-        counts: raw,
-        counts_calibrated: calibrated,
-        percentages_of_visible_cells: percentages,
+        composition,
+        total_approx: totalApprox,
+        percentages_of_visible_cells: {
+          total: totalApprox,
+          perClass: composition,
+          brood_total: brood_pct,
+          reserves_total: reserves_pct,
+          pollen_total: pollen_pct,
+        },
         brood_layout: layout,
         external: { ...external, stagnation: isStagnant },
         limitations: {
           eggs_measured: false,
           drone_brood_measured: false,
-          placeholder_calibration: usingPlaceholderCalibration,
         },
       };
 
-      // Compute initial diagnosis with available external data
-      const diag = runDiagnosis(percentages, layout, { ...external, stagnation: isStagnant });
+      // Compute initial diagnosis
+      const diag = runDiagnosis(composition, layout, { ...external, stagnation: isStagnant });
       setAnalysisResult({ ...result, diagnosis: diag });
       setExternal(prev => ({ ...prev, stagnation: isStagnant }));
       setPhase('results');
@@ -734,7 +607,7 @@ export default function FrameAnalysisScreen({ route, navigation }) {
       Alert.alert('Erreur d\'analyse', err.message);
       setPhase('camera');
     }
-  }, [calibration, external, rucheId, jpegToTensor, usingPlaceholderCalibration]);
+  }, [external, rucheId, jpegToPixels]);
 
   // ── Capture from camera ─────────────────────────────────────────────────────
   const captureFromCamera = useCallback(async () => {
@@ -767,7 +640,7 @@ export default function FrameAnalysisScreen({ route, navigation }) {
   // ── Re-run diagnosis when external inputs change ────────────────────────────
   useEffect(() => {
     if (!analysisResult) return;
-    const diag = runDiagnosis(analysisResult.percentages_of_visible_cells, analysisResult.brood_layout, external);
+    const diag = runDiagnosis(analysisResult.composition, analysisResult.brood_layout, external);
     setAnalysisResult(prev => ({ ...prev, diagnosis: diag, external }));
   }, [external]);
 
@@ -801,14 +674,14 @@ export default function FrameAnalysisScreen({ route, navigation }) {
       <View style={styles.center}>
         <ActivityIndicator color={Colors.primary} size="large" />
         <Text style={styles.processingText}>Analyse du cadre en cours…</Text>
-        <Text style={styles.processingSubText}>Le modèle IA traite l'image localement</Text>
+        <Text style={styles.processingSubText}>Détection des cellules par IA (2 étapes)</Text>
       </View>
     );
   }
 
   // ── Results phase ───────────────────────────────────────────────────────────
   if (phase === 'results' && analysisResult) {
-    const { counts_calibrated, percentages_of_visible_cells: pct, brood_layout: layout, diagnosis } = analysisResult;
+    const { composition, total_approx, percentages_of_visible_cells: pct, brood_layout: layout, diagnosis } = analysisResult;
 
     return (
       <View style={[styles.root, { backgroundColor: Colors.background }]}>
@@ -839,36 +712,20 @@ export default function FrameAnalysisScreen({ route, navigation }) {
               <Text style={styles.warnText}>Photo depuis la galerie — l'angle n'a pas été vérifié, la précision peut être réduite.</Text>
             </View>
           )}
-          {usingPlaceholderCalibration && (
-            <View style={styles.warnBanner}>
-              <Feather name="alert-circle" size={s(14)} color="#FF3B30" />
-              <Text style={styles.warnText}>Calibration provisoire (placeholder) — remplacez calibration.json avec les valeurs réelles avant utilisation en production.</Text>
-            </View>
-          )}
-          {!analysisResult.frame && (
-            <View style={styles.warnBanner}>
-              <Feather name="search" size={s(14)} color="#FF9500" />
-              <Text style={styles.warnText}>Cadre non détecté — les comptages sont basés sur toute l'image. Réessayez avec une meilleure mise en cadre.</Text>
-            </View>
-          )}
 
           {/* Cell counts section */}
           <View style={styles.sectionCard}>
-            <Text style={styles.sectionTitle}>Comptages des cellules</Text>
-            <Text style={styles.sectionSubtitle}>Total visible (calibré) : {Object.values(counts_calibrated).reduce((s, v) => s + v, 0)} cellules</Text>
-            {FRAME_CLASS_NAMES.slice(0, 5).map((name, i) => {
-              const count = counts_calibrated[name] ?? 0;
-              const classPct = pct.perClass?.[name] ?? 0;
-              const reliable = calibration.reliable?.[name] ?? true;
+            <Text style={styles.sectionTitle}>Composition des cellules</Text>
+            <Text style={styles.sectionSubtitle}>~{total_approx} cellules détectées</Text>
+            {CELL_NAMES.map((name, i) => {
+              const classPct = composition[name] ?? 0;
+              if (classPct === 0) return null;
               return (
                 <ClassBar
                   key={name}
-                  name={name}
-                  labelFr={FRAME_CLASS_LABELS_FR[i]}
-                  count={count}
+                  labelFr={CELL_LABELS_FR[i]}
                   pct={classPct}
-                  color={FRAME_COLORS[i]}
-                  reliable={reliable}
+                  color={CELL_COLORS[i]}
                 />
               );
             })}
@@ -893,6 +750,34 @@ export default function FrameAnalysisScreen({ route, navigation }) {
               </View>
             ))}
           </View>
+
+          {/* Named spatial metrics: Centrage · Compacité · Zonation · Étendue */}
+          {layout.spatial && (
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>Analyse spatiale du couvain</Text>
+              <Text style={styles.sectionSubtitle}>Qualité de la disposition de la ponte sur le cadre</Text>
+              <SpatialScoreBar
+                label="Centrage"
+                hint="Le couvain est-il regroupé au centre du cadre ?"
+                score={layout.spatial.centrage}
+              />
+              <SpatialScoreBar
+                label="Compacité"
+                hint="La ponte est-elle solide et sans trous (couvain en mosaïque = signal reine) ?"
+                score={layout.spatial.compacite}
+              />
+              <SpatialScoreBar
+                label="Zonation"
+                hint="Couvain au centre, puis pollen, puis miel en couronnes concentriques ?"
+                score={layout.spatial.zonation}
+              />
+              <SpatialScoreBar
+                label="Étendue"
+                hint="Quelle part du cadre le couvain occupe-t-il (force de la colonie) ?"
+                score={layout.spatial.etendue}
+              />
+            </View>
+          )}
 
           {/* Brood layout */}
           <View style={styles.sectionCard}>
@@ -1012,9 +897,9 @@ export default function FrameAnalysisScreen({ route, navigation }) {
           <View style={styles.limitationsCard}>
             <Text style={styles.limitationsTitle}>Limites de l'analyse</Text>
             {[
-              'Les comptages par cellule sont approximatifs — fiez-vous aux proportions et à la disposition spatiale, pas aux valeurs exactes.',
-              'Pollen marqué à faible confiance — à interpréter avec précaution.',
-              'Aucune détection d\'œufs, de couvain de mâles, ni de reine (modèle distinct).',
+              'Les comptages sont approximatifs (~) — fiez-vous aux proportions, pas aux valeurs exactes.',
+              'Pipeline à deux étapes : détection de centres + classification par patch.',
+              'Aucune détection d\'œufs, de couvain de mâles, ni de reine.',
               'Une couverture dense d\'abeilles ou une photo inclinée dégrade les résultats.',
             ].map((txt, i) => (
               <View key={i} style={styles.limitRow}>
@@ -1061,7 +946,7 @@ export default function FrameAnalysisScreen({ route, navigation }) {
         <View style={styles.modelErrorBanner}>
           <Feather name="alert-triangle" size={s(14)} color="#FF3B30" />
           <Text style={styles.modelErrorText}>
-            Modèle introuvable — déposez frame_model.onnx dans assets/
+            {typeof modelError === 'string' ? modelError : 'Erreur de chargement des modèles'}
           </Text>
         </View>
       )}
@@ -1071,7 +956,7 @@ export default function FrameAnalysisScreen({ route, navigation }) {
         {!modelReady && !modelError ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: s(10) }}>
             <ActivityIndicator color={Colors.primary} size="small" />
-            <Text style={styles.loadingText}>Chargement du modèle IA…</Text>
+            <Text style={styles.loadingText}>Chargement des modèles IA…</Text>
           </View>
         ) : (
           <>
@@ -1191,7 +1076,7 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: s(14), fontFamily: FontFamily.bold, color: Colors.onSurface, marginBottom: s(4) },
   sectionSubtitle: { fontSize: s(12), fontFamily: FontFamily.body, color: Colors.onSurfaceVariant, marginBottom: s(12) },
 
-  // Class bars (ResultCard subcomponent)
+  // Class bars
   classRow: { flexDirection: 'row', alignItems: 'flex-start', marginTop: s(10), gap: s(10) },
   classDot: { width: s(10), height: s(10), borderRadius: s(5), marginTop: s(4) },
   classInfo: { flex: 1 },
@@ -1200,10 +1085,6 @@ const styles = StyleSheet.create({
   classCount: { fontSize: s(11), fontFamily: FontFamily.bold, color: Colors.onSurfaceVariant },
   barBg: { height: s(5), backgroundColor: Colors.surfaceContainer, borderRadius: s(Radius.full), overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: s(Radius.full) },
-  unreliableBadge: {
-    backgroundColor: 'rgba(255,149,0,0.15)', borderRadius: s(4), paddingHorizontal: s(5), paddingVertical: s(2),
-  },
-  unreliableBadgeText: { fontSize: s(10), fontFamily: FontFamily.bold, color: '#FF9500' },
 
   // Composition
   compRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: s(4) },
@@ -1211,6 +1092,13 @@ const styles = StyleSheet.create({
   compValue: { fontSize: s(12), fontFamily: FontFamily.bold, color: Colors.onSurface },
   compBarBg: { height: s(6), backgroundColor: Colors.surfaceContainer, borderRadius: s(Radius.full), overflow: 'hidden' },
   compBarFill: { height: '100%', borderRadius: s(Radius.full) },
+
+  // Spatial metric bars
+  spatialRow: { marginTop: s(12) },
+  spatialHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: s(5) },
+  spatialLabel: { fontSize: s(13), fontFamily: FontFamily.bold, color: Colors.onSurface },
+  spatialScore: { fontSize: s(12), fontFamily: FontFamily.bold },
+  spatialHint: { fontSize: s(11), fontFamily: FontFamily.body, color: Colors.onSurfaceVariant, marginTop: s(4) },
 
   // Layout section
   layoutRow: { marginBottom: s(12) },
@@ -1260,5 +1148,5 @@ const styles = StyleSheet.create({
   limitText: { flex: 1, fontSize: s(11), fontFamily: FontFamily.body, color: Colors.onSurfaceVariant },
 });
 
-// ── Sub-component styles for result card ─────────────────────────────────────
+// ── Sub-component styles alias ───────────────────────────────────────────────
 const result = styles;

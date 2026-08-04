@@ -26,8 +26,14 @@ import {
   Animated,
   Image,
   StatusBar as RNStatusBar,
-  Dimensions
+  Dimensions,
+  LayoutAnimation,
+  UIManager
 } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -43,6 +49,7 @@ import { useHiveStream } from '../context/MqttContext';
 
 // ── Existing components (do NOT recreate) ─────────────────────────────────────
 import HiveCard from '../components/hive/HiveCard';
+import ScreenHeader, { BackNav } from '../components/ScreenHeader';
 import WeatherCard from '../components/dashboard/WeatherCard';
 import ProductionCard from '../components/dashboard/ProductionCard';
 import RucheFormModal from '../components/hive/RucheFormModal';
@@ -59,13 +66,27 @@ const ITEM_HEIGHT = CARD_HEIGHT + CARD_GAP;
 const SKELETON_COUNT = 6;
 const SUMMARY_BAND_HEIGHT = s(64) + STATUSBAR_HEIGHT;
 const SELECTOR_HEIGHT = s(48);
-const BORDER_TINT = '#f0ede8';
 
 // ── Memoised HiveCard wrapper ─────────────────────────────────────────────────
 
 const MemoHiveCard = memo(HiveCard);
 
 // ── Skeleton Card ─────────────────────────────────────────────────────────────
+
+// Module-scoped so its identity is stable — the shimmer animation re-renders the
+// skeleton each frame (color interpolation can't use the native driver), and an
+// inline component would remount on every one of those frames.
+const SkeletonBar = ({ bg, width, height, mt }) => (
+  <Animated.View
+    style={{
+      width,
+      height,
+      borderRadius: Radius.sm,
+      backgroundColor: bg,
+      marginTop: mt || 0,
+    }}
+  />
+);
 
 function SkeletonCard() {
   const shimmer = useRef(new Animated.Value(0)).current;
@@ -92,30 +113,18 @@ function SkeletonCard() {
     outputRange: [Colors.surfaceContainerLow, Colors.surfaceContainer],
   });
 
-  const Bar = ({ width, height, mt }) => (
-    <Animated.View
-      style={{
-        width,
-        height,
-        borderRadius: Radius.sm,
-        backgroundColor: bg,
-        marginTop: mt || 0,
-      }}
-    />
-  );
-
   return (
     <View style={styles.skeletonCard}>
       <View style={styles.skeletonHeader}>
-        <Bar width="40%" height={12} />
-        <Bar width="22%" height={18} />
+        <SkeletonBar bg={bg} width="40%" height={12} />
+        <SkeletonBar bg={bg} width="22%" height={18} />
       </View>
-      <Bar width="65%" height={26} mt={Spacing.sm} />
-      <Bar width="90%" height={16} mt={Spacing.lg} />
-      <Bar width="90%" height={16} mt={Spacing.sm} />
-      <Bar width="90%" height={16} mt={Spacing.sm} />
-      <Bar width="90%" height={16} mt={Spacing.sm} />
-      <Bar width="100%" height={48} mt={Spacing.lg} />
+      <SkeletonBar bg={bg} width="65%" height={26} mt={Spacing.sm} />
+      <SkeletonBar bg={bg} width="90%" height={16} mt={Spacing.lg} />
+      <SkeletonBar bg={bg} width="90%" height={16} mt={Spacing.sm} />
+      <SkeletonBar bg={bg} width="90%" height={16} mt={Spacing.sm} />
+      <SkeletonBar bg={bg} width="90%" height={16} mt={Spacing.sm} />
+      <SkeletonBar bg={bg} width="100%" height={48} mt={Spacing.lg} />
     </View>
   );
 }
@@ -186,6 +195,7 @@ export default function RuchesOverview({ route, navigation }) {
       }
       const ruData = await ruRes.json();
       const roData = await roRes.json();
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setRuches(ruData);
       setRuchers(roData);
       if (incomingRucherId && !selectedRucherId) {
@@ -362,42 +372,14 @@ export default function RuchesOverview({ route, navigation }) {
       paddingRight: Platform.OS === 'web' ? 0 : insets.right,
       paddingBottom: Platform.OS === 'web' ? 0 : insets.bottom,
     }]}>
-      {/* ── TOP SUMMARY BAND ─────────────────────────────────────────────── */}
-      <View style={styles.summaryBand}>
-        {/* Back button */}
-        <TouchableOpacity
-          style={styles.backBtn}
-          activeOpacity={0.7}
-          onPress={() => navigation.goBack()}
-        >
-          <Feather name="chevron-left" size={24} color={Colors.onSurface} />
-          <Text style={styles.backText}>Ruchers</Text>
-        </TouchableOpacity>
-
-        {/* Apiary name */}
-        <Text style={styles.apiaryName} numberOfLines={1}>
-          {selectedRucher?.nom || 'Tous les ruchers'}
-        </Text>
-
-        {/* Spacer */}
-        <View style={{ flex: 1 }} />
-
-        {/* Add hive button */}
-        <TouchableOpacity
-          style={styles.addBtn}
-          activeOpacity={0.7}
-          onPress={() => setShowAddModal(true)}
-        >
-          <Feather name="plus" size={18} color={Colors.onSurface} />
-        </TouchableOpacity>
-
-        {/* Hive count badge */}
-        <View style={styles.hiveBadge}>
-          <Feather name="box" size={16} color={Colors.brandForest} />
-          <Text style={styles.hiveBadgeNumber}>{totalHives}</Text>
-          <Text style={styles.hiveBadgeLabel}>ruches</Text>
-        </View>
-      </View>
+      <ScreenHeader
+        left={<BackNav label="Ruchers" onPress={() => navigation.goBack()} />}
+        title={selectedRucher?.nom || 'Tous les ruchers'}
+        actions={[
+          { kind: 'icon', icon: 'plus', onPress: () => setShowAddModal(true), a11y: 'Ajouter une ruche' },
+          { kind: 'badge', icon: 'box', label: `${totalHives} ruches` },
+        ]}
+      />
 
       {/* ── APIARY SELECTOR ──────────────────────────────────────────────── */}
       {!incomingRucherId && (
@@ -522,7 +504,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: s(Spacing.lg),
     borderBottomWidth: 1,
-    borderBottomColor: BORDER_TINT,
+    borderBottomColor: Colors.surfaceContainer,
     gap: s(Spacing.md),
   },
   backBtn: {
@@ -597,7 +579,7 @@ const styles = StyleSheet.create({
     paddingRight: s(Spacing.lg),
   },
   selectorPill: {
-    backgroundColor: BORDER_TINT,
+    backgroundColor: Colors.surfaceContainer,
     paddingHorizontal: s(18),
     paddingVertical: s(8),
     borderRadius: Radius.full,

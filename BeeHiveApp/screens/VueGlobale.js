@@ -5,8 +5,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, ImageBackground,
-  StatusBar as RNStatusBar, Dimensions, Modal, TextInput
+  StatusBar as RNStatusBar, Dimensions, Modal, TextInput, LayoutAnimation, UIManager
 } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -16,6 +20,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import BentoGrid from '../components/dashboard/BentoGrid';
 import SideNav from '../components/navigation/SideNav';
 import StatusPill from '../components/ui/StatusPill';
+import ScreenHeader, { BackNav } from '../components/ScreenHeader';
 import InterventionsView from '../components/interventions/InterventionsView';
 
 
@@ -24,8 +29,14 @@ import { useHiveData } from '../context/HiveDataContext';
 import { getApiURL, apiFetch } from '../src/api';
 import { Colors, FontFamily, Radius, Spacing } from '../src/theme';
 
-const BORDER_TINT = '#f0ede8';
 const STATUSBAR_HEIGHT = Platform.OS === 'android' ? (RNStatusBar.currentHeight || 24) : 0;
+
+// Module-scoped weather-fetch throttle, keyed by rucheId. Lives OUTSIDE the
+// component so the 30-min throttle survives unmount/remount — previously it sat
+// in a useRef that reset on every screen open, refetching weather + geocoding
+// each time a hive was opened.
+const WEATHER_THROTTLE_MS = 30 * 60 * 1000;
+const weatherCache = new Map(); // rucheId -> { time, lat, lng }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -133,17 +144,17 @@ export default function VueGlobale({ route, navigation }) {
     try {
       const res = await apiFetch(`/ruches/${rucheId}`);
       const data = await res.json();
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setRucheDetails(data);
     } catch (err) { console.error('Fetch error:', err); }
   };
 
-  const lastWeatherFetch = useRef({ time: 0, lat: null, lng: null });
-
   const fetchWeather = async (lat, lng, placeName) => {
-    // Throttling: 30 minutes
+    // Throttling: 30 minutes, persisted across mounts via module-level cache.
     const now = Date.now();
-    const isSameLoc = lastWeatherFetch.current.lat === lat && lastWeatherFetch.current.lng === lng;
-    if (isSameLoc && now - lastWeatherFetch.current.time < 30 * 60 * 1000) return;
+    const cached = weatherCache.get(rucheId);
+    const isSameLoc = cached && cached.lat === lat && cached.lng === lng;
+    if (isSameLoc && now - cached.time < WEATHER_THROTTLE_MS) return;
 
     try {
       let fLat = lat, fLng = lng;
@@ -156,7 +167,7 @@ export default function VueGlobale({ route, navigation }) {
         const res = await apiFetch(`/weather/forecast?latitude=${fLat}&longitude=${fLng}&current=temperature_2m,weather_code,precipitation,rain,wind_speed_10m&timezone=Europe%2FParis`);
         const d = await res.json();
         if (d.current) {
-          lastWeatherFetch.current = { time: now, lat: fLat, lng: fLng };
+          weatherCache.set(rucheId, { time: now, lat: fLat, lng: fLng });
           setWeather({
             temp: `${Math.round(d.current.temperature_2m)}°C`,
             condition: getWeatherDesc(d.current.weather_code),
@@ -390,8 +401,8 @@ export default function VueGlobale({ route, navigation }) {
             rucheName: rucheDetails?.nom || rucheDetails?.name || null,
           })}
         >
-          <View style={[styles.detectionCardIcon, { backgroundColor: '#34C759' }]}>
-            <Feather name="sliders" size={s(28)} color="#fff" />
+          <View style={[styles.detectionCardIcon, { backgroundColor: Colors.primary }]}>
+            <Feather name="sliders" size={s(28)} color={Colors.onPrimary} />
           </View>
           <View style={styles.detectionCardBody}>
             <Text style={styles.detectionCardTitle}>Analyse de Cadre IA</Text>
@@ -428,36 +439,23 @@ export default function VueGlobale({ route, navigation }) {
       paddingRight: Platform.OS === 'web' ? 0 : insets.right,
       paddingBottom: Platform.OS === 'web' ? 0 : insets.bottom,
     }]}>
-      {/* ── TOP BAR ──────────────────────────────────────────────────────── */}
-      <View style={styles.topBar}>
-        <TouchableOpacity style={styles.backBtn} activeOpacity={0.7} onPress={() => navigation.goBack()}>
-          <Feather name="chevron-left" size={24} color={Colors.onSurface} />
-          <Text style={styles.backText}>{rucheDetails?.rucherId?.nom || 'Retour'}</Text>
-        </TouchableOpacity>
+      <ScreenHeader
+        left={<BackNav label={rucheDetails?.rucherId?.nom || 'Retour'} onPress={() => navigation.goBack()} />}
+        title={rucheDetails?.nom || 'Chargement...'}
+        actions={[{ kind: 'custom', render: () => <StatusPill age={colonyAge} /> }]}
+      />
 
-        <Text style={styles.hiveName} numberOfLines={1}>
-          {rucheDetails?.nom || 'Chargement...'}
-        </Text>
-
-        <View style={{ flex: 1 }} />
-
-        <StatusPill age={colonyAge} />
-      </View>
-
-      {/* ── CONTENT - SideNav circles over background + right panel ────── */}
+      {/* ── CONTENT - Left Rail (Variation 1a) + Right Panel ────── */}
       <View style={styles.contentArea}>
-        {/* LEFT SIDE - hive background image + SideNav circles */}
-        <ImageBackground
-          source={backgroundImage ? { uri: backgroundImage } : require('../assets/hive_bg.png')}
-          style={styles.leftImagePanel}
-          imageStyle={styles.leftImage}
-          resizeMode="cover"
-        >
-          <View style={styles.leftOverlay} />
-          <SideNav activeTab={activeTab} onTabChange={setActiveTab} onPickImage={pickImage} />
-        </ImageBackground>
+        <SideNav
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          onPickImage={pickImage}
+          backgroundImage={backgroundImage}
+          statusText={prediction || 'Actif'}
+        />
 
-        {/* RIGHT COLUMN - tab content (no inline tab bar, SideNav controls tabs) */}
+        {/* RIGHT COLUMN - tab content */}
         <View style={styles.rightCol}>
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.tabContentScroll}>
             {!hasData && activeTab === 'Vue globale' ? (
@@ -515,7 +513,7 @@ export default function VueGlobale({ route, navigation }) {
                           style={styles.textInput}
                           value={editHiveForm.dateCreation ? editHiveForm.dateCreation.split('T')[0] : ''}
                           placeholder="YYYY-MM-DD"
-                          placeholderTextColor="#999"
+                          placeholderTextColor={Colors.onSurfaceVariant}
                           editable={false}
                         />
                       </View>
@@ -570,7 +568,7 @@ export default function VueGlobale({ route, navigation }) {
                   value={editHiveForm.typeEssaim}
                   onChangeText={(val) => setEditHiveForm(prev => ({ ...prev, typeEssaim: val }))}
                   placeholder="Saisir ou choisir ci-dessous..."
-                  placeholderTextColor="#999"
+                  placeholderTextColor={Colors.onSurfaceVariant}
                 />
                 <View style={styles.pillRow}>
                   {['Division', 'Essaim naturel', 'Essaim artificiel', 'Paquet d\'abeilles'].map((essaim) => (
@@ -625,7 +623,7 @@ export default function VueGlobale({ route, navigation }) {
                   onChangeText={(val) => setEditQueenForm(prev => ({ ...prev, anneeMarquage: val }))}
                   keyboardType="numeric"
                   placeholder="Ex: 2026"
-                  placeholderTextColor="#999"
+                  placeholderTextColor={Colors.onSurfaceVariant}
                 />
               </View>
 
@@ -636,7 +634,7 @@ export default function VueGlobale({ route, navigation }) {
                   value={editQueenForm.race}
                   onChangeText={(val) => setEditQueenForm(prev => ({ ...prev, race: val }))}
                   placeholder="Saisir ou choisir ci-dessous..."
-                  placeholderTextColor="#999"
+                  placeholderTextColor={Colors.onSurfaceVariant}
                 />
                 <View style={styles.pillRow}>
                   {['Buckfast', 'Carnica', 'Caucasienne', 'Noire'].map((race) => (
@@ -679,23 +677,23 @@ const styles = StyleSheet.create({
     height: s(64) + STATUSBAR_HEIGHT, paddingTop: STATUSBAR_HEIGHT,
     backgroundColor: Colors.surface, flexDirection: 'row',
     alignItems: 'center', paddingHorizontal: s(Spacing.lg),
-    borderBottomWidth: 1, borderBottomColor: BORDER_TINT, gap: s(Spacing.md),
+    borderBottomWidth: 1, borderBottomColor: Colors.surfaceContainer, gap: s(Spacing.md),
   },
   backBtn: { flexDirection: 'row', alignItems: 'center', minWidth: s(48), minHeight: s(48), gap: s(4) },
   backText: { fontSize: s(16), fontFamily: FontFamily.body, color: Colors.onSurface },
   hiveName: { fontSize: s(28), fontFamily: FontFamily.bold, color: Colors.onSurface, maxWidth: s(320) },
 
   /* Content area */
-  contentArea: { flex: 1, flexDirection: 'row' },
-
-  /* Left image panel - hive bg + SideNav circles */
-  leftImagePanel: { width: '40%', height: '100%' },
-  leftImage: { width: '100%', height: '100%' },
-  leftOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)' },
+  contentArea: {
+    flex: 1,
+    flexDirection: 'row',
+    padding: s(14),
+    gap: s(14),
+  },
 
   /* Right column */
-  rightCol: { width: '60%' },
-  tabContentScroll: { padding: s(Spacing.lg), paddingBottom: s(40) },
+  rightCol: { flex: 1 },
+  tabContentScroll: { padding: s(Spacing.sm), paddingBottom: s(40) },
 
   /* Waiting state */
   waitingState: { flex: 1, minHeight: s(300), alignItems: 'center', justifyContent: 'center', gap: s(Spacing.md) },
@@ -804,7 +802,7 @@ const styles = StyleSheet.create({
     paddingVertical: s(6),
     borderRadius: s(Radius.full),
     borderWidth: 1,
-    borderColor: BORDER_TINT,
+    borderColor: Colors.surfaceContainer,
   },
   pillBtnActive: {
     backgroundColor: Colors.primary,

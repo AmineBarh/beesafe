@@ -4,6 +4,7 @@ const Ruche = require('../models/Ruche');
 const Batch = require('../models/Batch');
 const Mesure = require('../models/Mesure');
 const apiKeyAuth = require('../middleware/apiKeyAuth');
+const batchEmitter = require('../services/batchEmitter');
 
 const PREDICTION_MAP = {
     0: "Normal",
@@ -76,6 +77,9 @@ router.post('/batch', apiKeyAuth, async (req, res) => {
         });
 
         console.log(`[HTTP] Batch and ${measurementsToInsert.length} measurements insérés (node ${nodeIdNum})`);
+
+        // Push to SSE clients in real-time — fires the moment data lands in the DB
+        batchEmitter.emit('new_batch', batch.toObject());
 
         return res.status(201).json({
             batchId: batch._id,

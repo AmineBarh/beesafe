@@ -1,0 +1,50 @@
+{
+  "stage1": {
+    "file": "stage1_heatmap.onnx",
+    "input": [
+      1,
+      3,
+      512,
+      512
+    ],
+    "output": [
+      1,
+      1,
+      128,
+      128
+    ],
+    "stride": 4,
+    "note": "appliquer sigmoid; pics = maxima locaux 3x3 > seuil; seuil recommand\u00e9 0.10-0.12 (rappel/precision \u00e9quilibr\u00e9s)"
+  },
+  "stage2": {
+    "file": "stage2_classifier.onnx",
+    "input": [
+      "N",
+      3,
+      64,
+      64
+    ],
+    "output": [
+      "N",
+      7
+    ],
+    "classes": [
+      "CappedHoneyCell",
+      "CappedWorkerBroodCell",
+      "EmptyCombCell",
+      "PollenCell",
+      "UncappedNectarCell",
+      "UncappedWorkerLarvaCell",
+      "Background"
+    ],
+    "note": "argmax; jeter la classe Background(6); patch = crop 3*d autour du centre, redimensionn\u00e9 64x64, RGB /255"
+  },
+  "pipeline": {
+    "tile": 512,
+    "overlap": 0.25,
+    "peak_thresh": 0.11,
+    "nms_frac": 0.3,
+    "match_note": "d = espacement m\u00e9dian voisin des pics d\u00e9tect\u00e9s",
+    "input_norm": "RGB, /255.0, CHW"
+  }
+}

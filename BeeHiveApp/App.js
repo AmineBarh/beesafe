@@ -59,6 +59,7 @@ export default function App() {
   const [selectedIp, setSelectedIp] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [selectedNetwork, setSelectedNetwork] = useState(null);
 
   useEffect(() => {
     // Configure unauthorized callback
@@ -66,10 +67,12 @@ export default function App() {
       setIsAuthenticated(false);
     });
 
-    // Configure reset server callback
+    // Configure reset server callback — only reset the server picker; keep the
+    // authenticated session so IP changes don't force a re-login. Actual logout
+    // clears the token via `logout` / clearToken, which triggers
+    // setOnUnauthorized below and returns the user to the login screen.
     setOnResetServer(() => {
       setServerReady(false);
-      setIsAuthenticated(false);
     });
 
     // Check for existing server IP and token
@@ -95,7 +98,8 @@ export default function App() {
     checkAuthAndServer();
   }, []);
 
-  const pickServer = (ip) => {
+  const pickServer = (network, ip) => {
+    setSelectedNetwork(network);
     setSelectedIp(ip);
     setTimeout(() => {
       setServerIP(ip);
@@ -130,36 +134,36 @@ export default function App() {
                 activeOpacity={1}
                 style={[
                   styles.networkCard,
-                  selectedIp === IP_OPTIONS.private && styles.networkCardActive
+                  selectedNetwork === 'private' && styles.networkCardActive
                 ]}
-                onPress={() => pickServer(IP_OPTIONS.private)}
+                onPress={() => pickServer('private', IP_OPTIONS.private)}
               >
                 <View style={styles.iconBox}>
                   <MaterialCommunityIcons name="school" size={s(24)} color="#333333" />
                 </View>
                 <View style={styles.cardInfo}>
                   <Text style={styles.cardTitle}>Réseau Campus</Text>
-                  <Text style={styles.cardIp}>{IP_OPTIONS.private}</Text>
+                  <Text style={styles.cardIp}>{IP_OPTIONS.private || 'Non défini'}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={s(20)} color="#00FF88" />
+                <Ionicons name="chevron-forward" size={s(20)} color={Colors.primary} />
               </TouchableOpacity>
 
               <TouchableOpacity
                 activeOpacity={1}
                 style={[
                   styles.networkCard,
-                  selectedIp === IP_OPTIONS.public && styles.networkCardActive
+                  selectedNetwork === 'public' && styles.networkCardActive
                 ]}
-                onPress={() => pickServer(IP_OPTIONS.public)}
+                onPress={() => pickServer('public', IP_OPTIONS.public)}
               >
                 <View style={styles.iconBox}>
                   <Ionicons name="globe-outline" size={s(24)} color="#333333" />
                 </View>
                 <View style={styles.cardInfo}>
                   <Text style={styles.cardTitle}>IP Publique</Text>
-                  <Text style={styles.cardIp}>{IP_OPTIONS.public}</Text>
+                  <Text style={styles.cardIp}>{IP_OPTIONS.public || 'Non défini'}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={s(20)} color="#00FF88" />
+                <Ionicons name="chevron-forward" size={s(20)} color={Colors.primary} />
               </TouchableOpacity>
             </View>
 
@@ -265,7 +269,7 @@ const styles = StyleSheet.create({
   splashTitle: {
     fontSize: s(28),
     fontWeight: 'bold',
-    color: '#000000',
+    color: Colors.primary,
     marginTop: s(8),
   },
   splashSubtext: {
@@ -287,7 +291,7 @@ const styles = StyleSheet.create({
     padding: s(16),
   },
   networkCardActive: {
-    borderColor: '#00FF88',
+    borderColor: Colors.primary,
     borderWidth: 2,
     backgroundColor: '#F0FFF8',
   },
@@ -317,7 +321,7 @@ const styles = StyleSheet.create({
     marginBottom: s(40),
   },
   manualBtn: {
-    backgroundColor: '#00FF88',
+    backgroundColor: Colors.primary,
     height: s(56),
     borderRadius: s(50),
     alignItems: 'center',

@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, Image, StyleSheet, Dimensions, TouchableOpacity } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { Colors } from '../../src/theme';
 
 const { width: SW } = Dimensions.get('window');
 const BASE = 1280;
@@ -33,17 +34,17 @@ const getMarquageColor = (birthDateStr) => {
 
 // Premium HSL-tailored color palettes for each of the 5 hive states
 const STATE_COLORS = {
-  'Active': { bg: '#E8F5E9', text: '#2E7D32', border: '#C8E6C9' },
-  'Normal': { bg: '#E8F5E9', text: '#2E7D32', border: '#C8E6C9' },
-  'Missing Queen': { bg: '#FFEBEE', text: '#C62828', border: '#FFCDD2' },
-  'Reine manquante': { bg: '#FFEBEE', text: '#C62828', border: '#FFCDD2' },
-  'Queen Hatching': { bg: '#FFFDE7', text: '#F57F17', border: '#FFF9C4' },
-  'Naissance de reine': { bg: '#FFFDE7', text: '#F57F17', border: '#FFF9C4' },
-  'Pre Swarm': { bg: '#FFF3E0', text: '#E65100', border: '#FFE0B2' },
-  'Pre-Swarm': { bg: '#FFF3E0', text: '#E65100', border: '#FFE0B2' },
-  'Pré-essaimage': { bg: '#FFF3E0', text: '#E65100', border: '#FFE0B2' },
-  'Swarm': { bg: '#FFEBEE', text: '#B71C1C', border: '#FFCDD2' },
-  'Essaimage': { bg: '#FFEBEE', text: '#B71C1C', border: '#FFCDD2' },
+  'Active': { bg: 'rgba(0,255,136,0.1)', text: Colors.brandForest, border: Colors.primary + '44' },
+  'Normal': { bg: 'rgba(0,255,136,0.1)', text: Colors.brandForest, border: Colors.primary + '44' },
+  'Missing Queen': { bg: Colors.errorContainer, text: Colors.error, border: Colors.error + '44' },
+  'Reine manquante': { bg: Colors.errorContainer, text: Colors.error, border: Colors.error + '44' },
+  'Queen Hatching': { bg: Colors.surfaceContainerLow, text: Colors.secondary, border: Colors.secondary + '44' },
+  'Naissance de reine': { bg: Colors.surfaceContainerLow, text: Colors.secondary, border: Colors.secondary + '44' },
+  'Pre Swarm': { bg: 'rgba(255,145,0,0.1)', text: Colors.secondary, border: Colors.secondary + '44' },
+  'Pre-Swarm': { bg: 'rgba(255,145,0,0.1)', text: Colors.secondary, border: Colors.secondary + '44' },
+  'Pré-essaimage': { bg: 'rgba(255,145,0,0.1)', text: Colors.secondary, border: Colors.secondary + '44' },
+  'Swarm': { bg: Colors.errorContainer, text: Colors.error, border: Colors.error + '44' },
+  'Essaimage': { bg: Colors.errorContainer, text: Colors.error, border: Colors.error + '44' },
 };
 
 /**
@@ -119,7 +120,7 @@ export default function QueenCard({ breed, date, prediction = 'Active', style, o
 const styles = StyleSheet.create({
   card: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: Colors.surface,
     borderRadius: s(18),
     padding: s(14),
     overflow: 'hidden',
@@ -134,7 +135,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: s(16),
     fontFamily: 'DMSans_700Bold',
-    color: '#1a1a1a',
+    color: Colors.onSurface,
   },
   stateBadge: {
     paddingHorizontal: s(8),
@@ -159,12 +160,12 @@ const styles = StyleSheet.create({
   label: {
     fontSize: s(11),
     fontFamily: 'DMSans_400Regular',
-    color: '#666',
+    color: Colors.onSurfaceVariant,
   },
   value: {
     fontSize: s(11),
     fontFamily: 'DMSans_700Bold',
-    color: '#1a1a1a',
+    color: Colors.onSurface,
   },
   beeContainer: {
     position: 'absolute',

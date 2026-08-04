@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, Platform, Dimensions, DeviceEventEmitter } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import InterventionFormModal from './InterventionFormModal';
-import { apiFetch } from '../../src/api';
+import { apiFetch, fetchMe } from '../../src/api';
 import { Colors, FontFamily, Radius, Spacing } from '../../src/theme';
 
 const { width: SCREEN_W } = Dimensions.get('window');
@@ -10,16 +10,16 @@ const sc = (size) => Math.round(size * Math.min(SCREEN_W / 1280, 1));
 
 // ── Local tokens ─────────────────────────────────────────────────────────────
 
-const WARNING = '#FF9800';
-const BORDER = '#f0ede8';
-const MUTED = '#9E9E9E';
+const WARNING = Colors.secondary;
+const BORDER = Colors.surfaceContainer;
+const MUTED = Colors.onSurfaceVariant;
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const getStatus = (item) => {
-  if (item.sanitaire?.presenceVaroa) return { label: 'CRITIQUE', bg: Colors.error, fg: '#fff' };
-  if (item.evenements?.essaimage || item.evenements?.division) return { label: 'ALERTE', bg: WARNING, fg: '#fff' };
-  return { label: 'NORMAL', bg: Colors.primary, fg: '#1a1a1a' };
+  if (item.sanitaire?.presenceVaroa) return { label: 'CRITIQUE', bg: Colors.error, fg: Colors.surface };
+  if (item.evenements?.essaimage || item.evenements?.division) return { label: 'ALERTE', bg: WARNING, fg: Colors.surface };
+  return { label: 'NORMAL', bg: Colors.primary, fg: Colors.onPrimary };
 };
 
 const fmtDate = (d) => {
@@ -90,8 +90,17 @@ export default function InterventionsView({ nodeId, rucheId, rucherId }) {
   const [interventions, setInterventions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [autoStartVoice, setAutoStartVoice] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
 
   useEffect(() => { fetchInterventions(); }, [nodeId, rucheId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchMe()
+      .then((u) => { if (!cancelled) setCurrentUser(u); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const subscription = DeviceEventEmitter.addListener('onHardwareButtonDoublePress', (data) => {
@@ -158,10 +167,12 @@ export default function InterventionsView({ nodeId, rucheId, rucherId }) {
     setShowForm(true);
   };
 
+  const handleOpenCreate = () => { setEditData(null); setShowForm(true); };
+
   const addButtonContent = (
-    <TouchableOpacity style={styles.addBtn} onPress={() => { setEditData(null); setShowForm(true); }} activeOpacity={0.85}>
-      <Feather name="plus-circle" size={22} color="#1a1a1a" />
-      <Text style={styles.addBtnText}>Nouvelle intervention</Text>
+    <TouchableOpacity style={styles.addBtn} activeOpacity={0.8} onPress={handleOpenCreate}>
+      <Feather name="plus-circle" size={22} color={Colors.onPrimary} />
+      <Text style={styles.addBtnText}>Nouvelle Inspection</Text>
     </TouchableOpacity>
   );
 
@@ -276,6 +287,8 @@ export default function InterventionsView({ nodeId, rucheId, rucherId }) {
         rucherId={rucherId}
         initialData={editData}
         autoStartVoice={autoStartVoice}
+        apiculteurDefault={currentUser?.displayName || ''}
+        apiculteurIdDefault={currentUser?._id || currentUser?.id || null}
         onSave={handleSave}
         onCancel={() => { setShowForm(false); setEditData(null); setAutoStartVoice(false); }}
       />
@@ -298,7 +311,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary, borderRadius: sc(Radius.lg), height: sc(56),
     paddingHorizontal: sc(Spacing.lg), gap: sc(10), marginBottom: sc(Spacing.md),
   },
-  addBtnText: { fontFamily: FontFamily.bold, fontSize: sc(16), color: '#1a1a1a' },
+  addBtnText: { fontFamily: FontFamily.bold, fontSize: sc(16), color: Colors.onPrimary },
 
   /* Empty state */
   emptyState: { alignItems: 'center', justifyContent: 'center', paddingVertical: sc(50), gap: sc(12) },
@@ -320,7 +333,7 @@ const styles = StyleSheet.create({
     paddingVertical: sc(Spacing.md), paddingHorizontal: sc(20),
   },
   cardHeaderLeft: { flex: 1 },
-  cardDate: { fontFamily: FontFamily.bold, fontSize: sc(18), color: '#fff' },
+  cardDate: { fontFamily: FontFamily.bold, fontSize: sc(18), color: Colors.surface },
   cardBeekeeper: { fontFamily: FontFamily.body, fontSize: sc(13), color: 'rgba(255,255,255,0.7)', marginTop: sc(2) },
   cardHeaderRight: { alignItems: 'flex-end', gap: sc(6) },
   statusBadge: {
@@ -344,7 +357,7 @@ const styles = StyleSheet.create({
 
   /* Field cell */
   fieldCell: {
-    backgroundColor: '#F8F7F4', borderRadius: sc(12), padding: sc(12),
+    backgroundColor: Colors.surfaceContainerLow, borderRadius: sc(12), padding: sc(12),
     minWidth: '30%', flexGrow: 1, flexBasis: '30%',
     borderWidth: 1, borderColor: BORDER,
   },

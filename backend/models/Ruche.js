@@ -14,7 +14,11 @@ const RucheSchema = new mongoose.Schema({
         marquageCouleur: { type: String },
         anneeMarquage: { type: Number }
     },
-    mqttTopic: { type: String }
+    mqttTopic: { type: String },
+
+    // Soft delete
+    deletedAt: { type: Date, default: null },
+    deletedById: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 }, { timestamps: true });
 
 module.exports = mongoose.model('Ruche', RucheSchema);

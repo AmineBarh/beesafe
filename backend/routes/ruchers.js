@@ -2,12 +2,18 @@ const express = require('express');
 const router = express.Router();
 const Rucher = require('../models/Rucher');
 const Ruche = require('../models/Ruche');
+const Intervention = require('../models/Intervention');
+const {
+    canViewApiary, canManageApiary, canDeleteApiary, visibleApiaryIds,
+} = require('../services/authz');
+const { audit } = require('../services/audit');
 
 // @route   GET /api/ruchers
-// @desc    Get all ruchers with hive count
+// @desc    List only the apiaries the caller may see (owned + assigned; all for super-admin)
 router.get('/', async (req, res) => {
     try {
-        const ruchers = await Rucher.find().lean();
+        const ids = await visibleApiaryIds(req.user);
+        const ruchers = await Rucher.find({ _id: { $in: ids }, deletedAt: null }).lean();
         const enriched = await Promise.all(ruchers.map(async (r) => {
             const count = await Ruche.countDocuments({ rucherId: r._id });
             return { ...r, hivesCount: count };
@@ -19,10 +25,12 @@ router.get('/', async (req, res) => {
 });
 
 // @route   GET /api/ruchers/:id
-// @desc    Get a single rucher with its hives
 router.get('/:id', async (req, res) => {
     try {
-        const rucher = await Rucher.findById(req.params.id).lean();
+        if (!(await canViewApiary(req.user, req.params.id))) {
+            return res.status(403).json({ message: 'Accès refusé' });
+        }
+        const rucher = await Rucher.findOne({ _id: req.params.id, deletedAt: null }).lean();
         if (!rucher) return res.status(404).json({ message: 'Rucher non trouvé' });
         const ruches = await Ruche.find({ rucherId: req.params.id }).lean();
         res.json({ ...rucher, ruches });
@@ -32,54 +40,27 @@ router.get('/:id', async (req, res) => {
 });
 
 // @route   POST /api/ruchers
-// @desc    Create a new rucher
+// @desc    Create an apiary. The creator is the OWNER — never trust a client ownerId.
 router.post('/', async (req, res) => {
     try {
-        const { nom, localisation, proprietaireId, dateCreation } = req.body;
-
+        const { nom, localisation, dateCreation } = req.body;
         if (!nom || !localisation?.adresse) {
             return res.status(400).json({ message: 'Nom et adresse sont obligatoires.' });
         }
 
-        // Use the first existing user as proprietaire if none provided
-        let ownerId = proprietaireId;
-        if (!ownerId) {
-            const User = require('../models/User');
-            let user = await User.findOne().lean();
-            if (!user) {
-                // Auto-create a default user to prevent blocks during dev
-                const newUser = new User({
-                    nom: 'Apiculteur',
-                    prenom: 'Par Défaut',
-                    email: 'test@beesafe.com',
-                    motDePasse: '123456'
-                });
-                user = await newUser.save();
-            }
-            ownerId = user._id;
-        }
-
-        const rucher = new Rucher({
+        const rucher = await Rucher.create({
             nom,
-            localisation,
-            proprietaireId: ownerId,
-            createdAt: dateCreation ? new Date(dateCreation) : new Date()
+            localisation: {
+                adresse: localisation.adresse,
+                lat: localisation.lat,
+                lng: localisation.lng,
+            },
+            proprietaireId: req.user._id, // owner = authenticated creator
+            createdAt: dateCreation ? new Date(dateCreation) : new Date(),
         });
 
-        const saved = await rucher.save();
-
-        // 1. Update owner's rucherIds list
-        try {
-            const User = require('../models/User');
-            await User.findByIdAndUpdate(
-                saved.proprietaireId,
-                { $addToSet: { rucherIds: saved._id } }
-            );
-        } catch (updateErr) {
-            console.warn('[DB] Could not update User relational data:', updateErr.message);
-        }
-
-        res.status(201).json(saved);
+        await audit(req, 'APIARY_CREATED', { entityType: 'Rucher', entityId: rucher._id, metadata: { nom } });
+        res.status(201).json(rucher);
     } catch (err) {
         console.error('Create Rucher Error:', err);
         res.status(400).json({ message: err.message });
@@ -87,11 +68,24 @@ router.post('/', async (req, res) => {
 });
 
 // @route   PUT /api/ruchers/:id
-// @desc    Update a rucher
+// @desc    Update apiary details — requires manage rights (owner/assigned-manager/super-admin)
 router.put('/:id', async (req, res) => {
     try {
-        const updated = await Rucher.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (!(await canManageApiary(req.user, req.params.id))) {
+            return res.status(403).json({ message: 'Accès refusé' });
+        }
+        // Whitelist updatable fields — never let the client move ownership here.
+        const { nom, localisation, nbRuches } = req.body;
+        const update = {};
+        if (nom !== undefined) update.nom = nom;
+        if (localisation !== undefined) update.localisation = localisation;
+        if (nbRuches !== undefined) update.nbRuches = nbRuches;
+
+        const updated = await Rucher.findOneAndUpdate(
+            { _id: req.params.id, deletedAt: null }, update, { new: true }
+        );
         if (!updated) return res.status(404).json({ message: 'Rucher non trouvé' });
+        await audit(req, 'APIARY_UPDATED', { entityType: 'Rucher', entityId: updated._id });
         res.json(updated);
     } catch (err) {
         res.status(400).json({ message: err.message });
@@ -99,86 +93,70 @@ router.put('/:id', async (req, res) => {
 });
 
 // @route   DELETE /api/ruchers/:id
-// @desc    Delete a rucher and all its associated ruches and interventions
+// @desc    Soft-delete an apiary — ONLY the owner or a super-admin (never an assignee)
 router.delete('/:id', async (req, res) => {
     try {
-        const Intervention = require('../models/Intervention');
-        const Ruche = require('../models/Ruche');
-
-        // 1. Delete all interventions associated with this rucher
-        await Intervention.deleteMany({ rucherId: req.params.id });
-
-        // 2. Delete all ruches associated with this rucher
-        await Ruche.deleteMany({ rucherId: req.params.id });
-
-        // 3. Delete the rucher itself
-        const rucher = await Rucher.findByIdAndDelete(req.params.id);
-
+        if (!(await canDeleteApiary(req.user, req.params.id))) {
+            return res.status(403).json({ message: 'Seul le propriétaire peut supprimer ce rucher' });
+        }
+        const rucher = await Rucher.findOne({ _id: req.params.id, deletedAt: null });
         if (!rucher) return res.status(404).json({ message: 'Rucher non trouvé' });
 
-        // 3. Remove rucherId from owner's rucherIds list
-        try {
-            const User = require('../models/User');
-            await User.findByIdAndUpdate(
-                rucher.proprietaireId,
-                { $pull: { rucherIds: rucher._id } }
-            );
-        } catch (updateErr) {
-            console.warn('[DB] Could not update User relational data during deletion:', updateErr.message);
-        }
+        const now = new Date();
+        rucher.deletedAt = now;
+        rucher.deletedById = req.user._id;
+        await rucher.save();
 
-        res.json({ message: 'Rucher et toutes ses ruches/inspections ont été supprimés.' });
+        // Soft-delete the apiary's interventions too (keep the audit trail / restore window).
+        const rucheIds = (await Ruche.find({ rucherId: rucher._id }).select('_id').lean()).map((r) => r._id);
+        await Intervention.updateMany(
+            { rucheId: { $in: rucheIds }, deletedAt: null },
+            { $set: { deletedAt: now, deletedById: req.user._id } }
+        );
+
+        await audit(req, 'APIARY_DELETED', { entityType: 'Rucher', entityId: rucher._id, metadata: { soft: true } });
+        res.json({ message: 'Rucher supprimé (récupérable par un administrateur).' });
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
 });
+
 // @route   GET /api/ruchers/:id/stats
-// @desc    Get production stats for a rucher (aggregated from latest interventions per ruche)
 router.get('/:id/stats', async (req, res) => {
     try {
-        const Intervention = require('../models/Intervention');
-
-        // Get all ruches in this rucher
+        if (!(await canViewApiary(req.user, req.params.id))) {
+            return res.status(403).json({ message: 'Accès refusé' });
+        }
         const ruches = await Ruche.find({ rucherId: req.params.id }).lean();
         if (ruches.length === 0) {
             return res.json({
                 totalCadresHausse: 0,
                 derniereRecolte: null,
-                comportement: { calme: 0, total: 0, pct: 0 }
+                comportement: { calme: 0, total: 0, pct: 0 },
             });
         }
 
-        const rucheIds = ruches.map(r => r._id);
-
-        // For each ruche, get the latest intervention
+        const rucheIds = ruches.map((r) => r._id);
         const latestInterventions = await Promise.all(
-            rucheIds.map(id =>
-                Intervention.findOne({ rucheId: id })
-                    .sort({ createdAt: -1 })
-                    .lean()
+            rucheIds.map((id) =>
+                Intervention.findOne({ rucheId: id, deletedAt: null }).sort({ createdAt: -1 }).lean()
             )
         );
-
         const validInterventions = latestInterventions.filter(Boolean);
 
-        // 1. Sum recolte.nbCadresHausse from latest interventions
-        const totalCadresHausse = validInterventions.reduce((sum, iv) => {
-            return sum + (iv.recolte?.nbCadresHausse || 0);
-        }, 0);
+        const totalCadresHausse = validInterventions.reduce(
+            (sum, iv) => sum + (iv.recolte?.nbCadresHausse || 0), 0
+        );
 
-        // 2. Find the most recent dateRecolte across all interventions (not just latest per ruche)
         const allWithRecolte = await Intervention.find({
             rucheId: { $in: rucheIds },
-            'recolte.dateRecolte': { $ne: null, $ne: '' }
+            deletedAt: null,
+            'recolte.dateRecolte': { $ne: null, $ne: '' },
         }).sort({ createdAt: -1 }).limit(1).lean();
+        const derniereRecolte = allWithRecolte.length > 0 ? allWithRecolte[0].recolte.dateRecolte : null;
 
-        const derniereRecolte = allWithRecolte.length > 0
-            ? allWithRecolte[0].recolte.dateRecolte
-            : null;
-
-        // 3. Comportement: % of latest interventions where sante.comportement === 'Calme'
-        const withComportement = validInterventions.filter(iv => iv.sante?.comportement);
-        const calmeCount = withComportement.filter(iv => iv.sante.comportement === 'Calme').length;
+        const withComportement = validInterventions.filter((iv) => iv.sante?.comportement);
+        const calmeCount = withComportement.filter((iv) => iv.sante.comportement === 'Calme').length;
 
         res.json({
             totalCadresHausse,
@@ -186,10 +164,8 @@ router.get('/:id/stats', async (req, res) => {
             comportement: {
                 calme: calmeCount,
                 total: withComportement.length,
-                pct: withComportement.length > 0
-                    ? Math.round((calmeCount / withComportement.length) * 100)
-                    : 0
-            }
+                pct: withComportement.length > 0 ? Math.round((calmeCount / withComportement.length) * 100) : 0,
+            },
         });
     } catch (err) {
         console.error('Stats Error:', err);

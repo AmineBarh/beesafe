@@ -21,18 +21,18 @@ export const ALERT_CONFIG = {
   },
   watch: {
     badge: 'SURVEILLER',
-    badgeBg: '#FFF8E1',
-    badgeColor: '#F57F17',
-    btnBg: '#FFF8E1',
-    btnColor: '#F57F17',
+    badgeBg: Colors.surfaceContainerLow,
+    badgeColor: Colors.secondary,
+    btnBg: Colors.surfaceContainerLow,
+    btnColor: Colors.secondary,
     btnLabel: 'Surveiller'
   },
   warning: {
     badge: 'ALERTE',
-    badgeBg: '#FFF3E0',
-    badgeColor: '#E65100',
+    badgeBg: 'rgba(255,145,0,0.1)',
+    badgeColor: Colors.secondary,
     btnBg: Colors.btnDark,
-    btnColor: '#FFFFFF',
+    btnColor: Colors.onBtnDark,
     btnLabel: 'Inspecter Rapidement'
   },
   critical: {
@@ -40,7 +40,7 @@ export const ALERT_CONFIG = {
     badgeBg: Colors.errorContainer,
     badgeColor: Colors.error,
     btnBg: Colors.error,
-    btnColor: '#FFFFFF',
+    btnColor: Colors.surface,
     btnLabel: 'Inspecter Immédiatement'
   },
 };

@@ -1,13 +1,21 @@
-import React, { useRef, useEffect, useMemo } from 'react';
-import { View, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import React, { useRef, useEffect, useMemo, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Linking } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { GoogleMaps, AppleMaps } from 'expo-maps';
+// MapLibre v11 exposes named exports only — there is no default export and no
+// setAccessToken() (that was a Mapbox-fork leftover removed in v10). Importing a
+// default here yields `undefined` and crashes the app at module load.
+import { Map as MapLibreMap, Camera, Marker } from '@maplibre/maplibre-react-native';
 import { s } from '../../src/utils/scaling';
 
-const MapView = Platform.OS === 'ios' ? AppleMaps.View : GoogleMaps.View;
+const MAP_STYLE_URL = process.env.EXPO_PUBLIC_MAP_STYLE_URL
+  || 'https://demotiles.maplibre.org/style.json'; // fallback for dev only
+
+// Default center: France
+const DEFAULT_CENTER = [2.3522, 46.8534]; // [longitude, latitude]
+const DEFAULT_ZOOM = 5;
 
 export default function ApiaryMap({ apiaries = [], hives = [], onSelectApiary, selectedId }) {
-  const mapRef = useRef(null);
+  const cameraRef = useRef(null);
 
   // ── Process Markers ────────────────────────────────────────────────────────
   const processedMarkers = useMemo(() => {
@@ -18,25 +26,25 @@ export default function ApiaryMap({ apiaries = [], hives = [], onSelectApiary, s
       if (apiaryCoords?.lat && apiaryCoords?.lng) {
         markers.push({
           id: `apiary-${apiary._id}`,
-          coordinates: { latitude: apiaryCoords.lat, longitude: apiaryCoords.lng },
+          coordinate: [apiaryCoords.lng, apiaryCoords.lat], // MapLibre: [lng, lat]
           title: apiary.nom,
           snippet: 'Site Apicole (Rucher)',
           data: apiary,
-          type: 'apiary'
+          type: 'apiary',
         });
       }
-      
+
       if (Array.isArray(apiary.ruches)) {
         apiary.ruches.forEach((h) => {
           const hCoords = h.localisation || h.coordinates;
           if (hCoords?.lat && hCoords?.lng) {
             markers.push({
               id: `hive-${h._id}`,
-              coordinates: { latitude: hCoords.lat, longitude: hCoords.lng },
+              coordinate: [hCoords.lng, hCoords.lat],
               title: h.nom,
               snippet: `Ruche dans ${apiary.nom}`,
               parentApiaryId: apiary._id,
-              type: 'hive'
+              type: 'hive',
             });
           }
         });
@@ -46,67 +54,109 @@ export default function ApiaryMap({ apiaries = [], hives = [], onSelectApiary, s
     return markers;
   }, [apiaries, hives]);
 
-  const fitAllMarkers = () => {
-    if (processedMarkers.length === 0 || !mapRef.current) return;
+  // ── Fit all markers ────────────────────────────────────────────────────────
+  const fitAllMarkers = useCallback(() => {
+    if (processedMarkers.length === 0 || !cameraRef.current) return;
 
-    const lats = processedMarkers.map(m => m.coordinates.latitude);
-    const lngs = processedMarkers.map(m => m.coordinates.longitude);
-    
-    const minLat = Math.min(...lats);
-    const maxLat = Math.max(...lats);
-    const minLng = Math.min(...lngs);
-    const maxLng = Math.max(...lngs);
+    if (processedMarkers.length === 1) {
+      cameraRef.current.flyTo({
+        center: processedMarkers[0].coordinate,
+        zoom: 14,
+        duration: 700,
+      });
+      return;
+    }
 
-    mapRef.current?.setCameraPosition({
-      coordinates: { latitude: (minLat + maxLat) / 2, longitude: (minLng + maxLng) / 2 },
-      zoom: processedMarkers.length === 1 ? 14 : 10,
-      duration: 700,
-    });
-  };
+    const lngs = processedMarkers.map((m) => m.coordinate[0]);
+    const lats = processedMarkers.map((m) => m.coordinate[1]);
+
+    // v11 fitBounds takes a single [sw, ne] bounds tuple + an options object.
+    cameraRef.current.fitBounds(
+      [
+        [Math.min(...lngs), Math.min(...lats)], // sw
+        [Math.max(...lngs), Math.max(...lats)], // ne
+      ],
+      { padding: 60, duration: 700 }
+    );
+  }, [processedMarkers]);
 
   useEffect(() => {
     const timer = setTimeout(fitAllMarkers, 1000);
     return () => clearTimeout(timer);
-  }, [processedMarkers.length]);
+  }, [fitAllMarkers]);
 
-  const handleMarkerClick = (marker) => {
-    // In markers prop mode, we need to extract the ID and find our data
-    const id = marker.id;
-    const found = processedMarkers.find(m => m.id === id);
-    if (!found) return;
+  // ── Marker tap handler ─────────────────────────────────────────────────────
+  const handleMarkerPress = useCallback(
+    (marker) => {
+      if (marker.type === 'apiary') {
+        onSelectApiary?.(marker.data);
+      } else if (marker.parentApiaryId) {
+        const parent = apiaries.find((a) => a._id === marker.parentApiaryId);
+        if (parent) onSelectApiary?.(parent);
+      }
+    },
+    [apiaries, onSelectApiary]
+  );
 
-    if (found.type === 'apiary') {
-      onSelectApiary?.(found.data);
-    } else if (found.parentApiaryId) {
-      const parent = apiaries.find(a => a._id === found.parentApiaryId);
-      if (parent) onSelectApiary?.(parent);
-    }
-  };
-
+  // ── Render ─────────────────────────────────────────────────────────────────
   return (
     <View style={styles.container}>
-      <MapView
-        ref={mapRef}
+      <MapLibreMap
         style={styles.map}
-        markers={processedMarkers}
-        onMarkerClick={handleMarkerClick}
-        colorScheme="DARK"
-        uiSettings={{
-          compassEnabled: false,
-          myLocationButtonEnabled: true,
-          zoomControlsEnabled: true,
-        }}
-        cameraPosition={{
-          coordinates: processedMarkers.length > 0 ? processedMarkers[0].coordinates : { latitude: 46.8534, longitude: 2.3522 },
-          zoom: 5
-        }}
-      />
+        mapStyle={MAP_STYLE_URL}
+        logo={false}
+        attribution={false}
+      >
+        <Camera
+          ref={cameraRef}
+          initialViewState={{
+            center:
+              processedMarkers.length > 0
+                ? processedMarkers[0].coordinate
+                : DEFAULT_CENTER,
+            zoom: DEFAULT_ZOOM,
+          }}
+        />
 
-      <TouchableOpacity 
-        style={[styles.recenterBtn, { width: s(44), height: s(44), borderRadius: s(12) }]} 
+        {processedMarkers.map((marker) => (
+          <Marker
+            key={marker.id}
+            id={marker.id}
+            lngLat={marker.coordinate}
+            onPress={() => handleMarkerPress(marker)}
+          >
+            <View
+              style={[
+                styles.markerOuter,
+                marker.type === 'hive' && styles.markerHive,
+                selectedId && marker.data?._id === selectedId && styles.markerSelected,
+              ]}
+            >
+              <View style={styles.markerInner}>
+                <Text style={styles.markerIcon}>
+                  {marker.type === 'apiary' ? '🐝' : '🍯'}
+                </Text>
+              </View>
+            </View>
+          </Marker>
+        ))}
+      </MapLibreMap>
+
+      {/* ── Recenter button ──────────────────────────────────────────────── */}
+      <TouchableOpacity
+        style={[styles.recenterBtn, { width: s(44), height: s(44), borderRadius: s(12) }]}
         onPress={fitAllMarkers}
       >
         <Feather name="maximize-2" size={s(18)} color="#ffffff" />
+      </TouchableOpacity>
+
+      {/* ── OSM Attribution (required) ───────────────────────────────────── */}
+      <TouchableOpacity
+        style={styles.attribution}
+        onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.attributionText}>© OpenStreetMap contributors</Text>
       </TouchableOpacity>
     </View>
   );
@@ -131,5 +181,49 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.15)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  // ── Marker styles ───────────────────────────────────────────────────────
+  markerOuter: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 179, 0, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#FFB300',
+  },
+  markerHive: {
+    backgroundColor: 'rgba(139, 195, 74, 0.25)',
+    borderColor: '#8BC34A',
+  },
+  markerSelected: {
+    borderColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+  },
+  markerInner: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  markerIcon: {
+    fontSize: 14,
+  },
+  // ── Attribution ─────────────────────────────────────────────────────────
+  attribution: {
+    position: 'absolute',
+    bottom: 4,
+    left: 8,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  attributionText: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 10,
   },
 });

@@ -183,7 +183,7 @@ export default function RucherDetailScreen({ route, navigation }) {
 
                     {ruches.length === 0 && (
                         <View style={styles.emptyState}>
-                            <Ionicons name="apps-outline" size={48} color="#ddd" />
+                            <Ionicons name="apps-outline" size={48} color={Colors.surfaceContainer} />
                             <Text style={styles.emptyTitle}>Aucune ruche</Text>
                             <Text style={styles.emptySubtitle}>Ce rucher n'a pas encore de ruches associées.</Text>
                         </View>
@@ -201,7 +201,7 @@ export default function RucherDetailScreen({ route, navigation }) {
                             >
                                 <View style={styles.rucheLeft}>
                                     <View style={[styles.rucheIcon, isAlert && styles.rucheIconAlert]}>
-                                        <Ionicons name="apps" size={18} color={isAlert ? '#E64A19' : '#795548'} />
+                                        <Ionicons name="apps" size={18} color={isAlert ? Colors.error : Colors.brandForest} />
                                     </View>
                                     <View>
                                         <Text style={styles.rucheName}>{ruche.nom}</Text>
@@ -214,7 +214,7 @@ export default function RucherDetailScreen({ route, navigation }) {
                                             {isAlert ? 'ALERTE' : 'OK'}
                                         </Text>
                                     </View>
-                                    <Ionicons name="chevron-forward" size={16} color="#ccc" />
+                                    <Ionicons name="chevron-forward" size={16} color={Colors.surfaceContainer} />
                                 </View>
                             </TouchableOpacity>
                         );

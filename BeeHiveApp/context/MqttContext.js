@@ -296,43 +296,12 @@ export function StreamProvider({ children }) {
                 const chronological = [...data].reverse();
 
                 setHiveData(prev => {
-                    const nodeData = { ...(prev[nodeId] || {}) };
-
-                    chronological.forEach(batch => {
-                        const count = batch.count || batch.measurements?.length || 0;
-                        const receivedAt = parseSafeDate(batch.receivedAt);
-
-                        nodeData.rssi = {
-                            current: batch.rssi ?? '--',
-                            history: [...(nodeData.rssi?.history || []), { value: batch.rssi, ts: receivedAt }].slice(-100)
-                        };
-                        nodeData.snr = {
-                            current: batch.snr ?? '--',
-                            history: [...(nodeData.snr?.history || []), { value: batch.snr, ts: receivedAt }].slice(-100)
-                        };
-
-                        const fields = ['temperature', 'humidity', 'weight', 'prediction'];
-                        if (batch.measurements && Array.isArray(batch.measurements)) {
-                            batch.measurements.forEach((m, i) => {
-                                const ts = receivedAt - (count - 1 - i) * 5000;
-                                fields.forEach(field => {
-                                    if (!nodeData[field]) nodeData[field] = { current: '--', history: [] };
-
-                                    let value;
-                                    if (field === 'prediction') value = PREDICTION_MAP[m.prediction] ?? 'Unknown';
-                                    else if (field === 'weight') value = parseFloat((m.weight / 1000).toFixed(2));
-                                    else value = m[field];
-
-                                    if (field !== 'prediction') {
-                                        nodeData[field].history = [...nodeData[field].history, { value, ts }].slice(-100);
-                                    }
-                                    if (i === batch.measurements.length - 1) nodeData[field].current = value;
-                                });
-                            });
-                        }
-                        nodeData.lastUpdated = receivedAt;
-                    });
-
+                    // Reuse the single source of truth (applyBatch) instead of a
+                    // duplicated transform — fixing a bug here now fixes it everywhere.
+                    let nodeData = { ...(prev[nodeId] || {}) };
+                    for (const batch of chronological) {
+                        nodeData = applyBatch(nodeData, batch, 'DB');
+                    }
                     return { ...prev, [nodeId]: nodeData };
                 });
                 console.log(`[DB] Seeded ${chronological.length} batches for nodeId ${nodeId}`);
@@ -340,7 +309,7 @@ export function StreamProvider({ children }) {
         } catch (err) {
             console.warn(`[DB] Seed failed for nodeId ${nodeId}:`, err.message);
         }
-    }, []);
+    }, [applyBatch]);
 
     const openSSE = useCallback(async () => {
         // Close any existing connection
@@ -372,10 +341,20 @@ export function StreamProvider({ children }) {
             // onError — reconnect with backoff
             (err) => {
                 if (err && err.message && err.message.includes('401')) {
-                    console.error('[SSE] Unauthorized stream connection (401) — halting reconnect and logging out');
-                    setStatus('failed');
-                    const { clearToken } = require('../src/api');
-                    clearToken();
+                    // Access token likely expired (they are short-lived now). Try a
+                    // silent refresh and reconnect; only log out if refresh fails.
+                    console.warn('[SSE] 401 — attempting token refresh before reconnect');
+                    const { refreshAccessToken, clearToken } = require('../src/api');
+                    refreshAccessToken().then((newToken) => {
+                        if (newToken) {
+                            retryCount.current = 0;
+                            openSSE(); // reconnect with the fresh token in the URL
+                        } else {
+                            console.error('[SSE] refresh failed — logging out');
+                            setStatus('failed');
+                            clearToken();
+                        }
+                    });
                     return;
                 }
 
@@ -451,13 +430,18 @@ export function StreamProvider({ children }) {
         // Start the batch flush interval
         startFlushing();
 
-        // Seed known hives from DB, then open SSE stream
+        // Seed known hives from DB, then open SSE stream.
+        // Concurrency-limited: with many hives, firing all seed requests at once
+        // (1 per hive) hammered the backend and the device network stack at launch.
         apiFetch('/ruches/overview')
             .then(res => res.json())
-            .then(ruches => {
-                ruches.forEach(r => {
-                    if (r.nodeId) seedFromDB(r.nodeId);
-                });
+            .then(async ruches => {
+                const nodeIds = ruches.filter(r => r.nodeId).map(r => r.nodeId);
+                const CONCURRENCY = 3;
+                for (let i = 0; i < nodeIds.length; i += CONCURRENCY) {
+                    const slice = nodeIds.slice(i, i + CONCURRENCY);
+                    await Promise.all(slice.map(id => seedFromDB(id)));
+                }
             })
             .catch(err => console.warn('[DB] Could not fetch ruches for seeding:', err.message))
             .finally(() => {
