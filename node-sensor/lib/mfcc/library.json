@@ -1,0 +1,5 @@
+{
+  "name": "mfcc",
+  "version": "1.0.0",
+  "srcFilter": "+<*.cpp>"
+}
